@@ -266,14 +266,17 @@ int formula_solve(int fid, const double v[MAX_VARS], int u, double *out)
 
     case 12: /* 1/f = 1/do + 1/di */
         if (u == 0) {
+            if (v[1] == 0.0 || v[2] == 0.0) return SOLVE_ERR_DIV0;
             double denom = v[1] + v[2];
             return (denom == 0.0) ? SOLVE_ERR_DIV0 : finish((v[1] * v[2]) / denom, out);
         }
         if (u == 1) {
+            if (v[0] == 0.0 || v[2] == 0.0) return SOLVE_ERR_DIV0;
             double denom = v[2] - v[0];
             return (denom == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[2]) / denom, out);
         }
         {
+            if (v[0] == 0.0 || v[1] == 0.0) return SOLVE_ERR_DIV0;
             double denom = v[1] - v[0];
             return (denom == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[1]) / denom, out);
         }
@@ -313,7 +316,8 @@ int formula_solve(int fid, const double v[MAX_VARS], int u, double *out)
         }
         {
             if (v[0] == 0.0) return SOLVE_ERR_DIV0;
-            double r2 = fabs((PHYS_K * v[1] * v[2]) / v[0]);
+            double r2 = (PHYS_K * v[1] * v[2]) / v[0];
+            if (r2 < 0.0) return SOLVE_ERR_DOM;
             return finish(sqrt(r2), out);
         }
 

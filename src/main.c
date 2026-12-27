@@ -110,17 +110,17 @@ static void solver_compute(solver_t *s, const formula_t *f)
     int rc = formula_solve(f->id, vals, unknown, &ans);
     if (rc == SOLVE_ERR_DIV0) {
         s->state = RES_ERR;
-        snprintf(s->res_msg, sizeof(s->res_msg), "خطأ: قسمة على صفر!");
+        snprintf(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: القسمة على صفر");
         return;
     }
     if (rc == SOLVE_ERR_DOM) {
         s->state = RES_ERR;
-        snprintf(s->res_msg, sizeof(s->res_msg), "خطأ: قيمة خارج النطاق (جذر سالب)!");
+        snprintf(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: جذر لعدد سالب");
         return;
     }
     if (rc != SOLVE_OK) {
         s->state = RES_ERR;
-        snprintf(s->res_msg, sizeof(s->res_msg), "خطأ حسابي (غير معرّف)!");
+        snprintf(s->res_msg, sizeof(s->res_msg), "خطأ رياضي");
         return;
     }
 

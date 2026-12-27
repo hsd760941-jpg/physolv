@@ -1,4 +1,4 @@
-/* Standalone unit tests for PHYSOLV analytical solver & number parser/formatter.
+/* Standalone unit tests for PHYSOLV analytical solver & SH-4A-safe number formatter.
  * Compile & run:
  *   gcc -std=c11 -Wall -Wextra -Werror -Isrc tests/test_solver.c src/formulas.c src/numfmt.c -lm -o test_solver && ./test_solver
  */
@@ -50,6 +50,35 @@ static void check_fmt(double val, const char *expect)
     }
 }
 
+static void check_exam_str(const char *label, int fid, int u,
+                           const char *s0, const char *s1, const char *s2, const char *s3,
+                           const char *expect)
+{
+    const char *raw[MAX_VARS] = { s0, s1, s2, s3 };
+    double v[MAX_VARS] = { 0.0, 0.0, 0.0, 0.0 };
+    for (int i = 0; i < FORMULAS[fid].var_count; i++) {
+        if (i == u) continue;
+        if (!parse_double(raw[i], &v[i])) {
+            printf("FAIL [%s]: failed to parse input[%d]='%s'\n", label, i, raw[i]);
+            failures++;
+            return;
+        }
+    }
+    double ans = 0.0;
+    int rc = formula_solve(fid, v, u, &ans);
+    if (rc != SOLVE_OK) {
+        printf("FAIL [%s]: unexpected solve err %d\n", label, rc);
+        failures++;
+        return;
+    }
+    char buf[32];
+    format_double(ans, buf, sizeof(buf));
+    if (strcmp(buf, expect) != 0) {
+        printf("FAIL [%s]: got '%s', expected '%s'\n", label, buf, expect);
+        failures++;
+    }
+}
+
 int main(void)
 {
     /* Reference consistent tuples for ALL 21 formulas */
@@ -95,47 +124,59 @@ int main(void)
         }
     }
 
-    /* 2. Classic Physics 3-1 sheet examples */
-    {
-        /* Mirror: f=10 cm, do=30 cm -> di=15 cm */
-        double v[MAX_VARS] = { 10.0, 30.0, 0.0, 0.0 }, ans = 0.0;
-        check_err("mirror_di_rc", formula_solve(12, v, 2, &ans), SOLVE_OK);
-        check_near("mirror_di", ans, 15.0, 1e-9);
-
-        /* Coulomb: q1=2e-6 C, q2=-3e-6 C, r=0.3 m -> F=-0.6 N, and solve back for r */
-        double c[MAX_VARS] = { 0.0, 2.0e-6, -3.0e-6, 0.3 };
-        check_err("coulomb_F_rc", formula_solve(17, c, 0, &ans), SOLVE_OK);
-        check_near("coulomb_F", ans, -0.6, 1e-9);
-        c[0] = 0.6; /* Magnitude positive with opposite signs -> r still positive */
-        check_err("coulomb_r_rc", formula_solve(17, c, 3, &ans), SOLVE_OK);
-        check_near("coulomb_r", ans, 0.3, 1e-9);
-
-        /* Young: x=5e-3 m, d=2e-4 m, L=2.0 m -> lambda=5e-7 m */
-        double y[MAX_VARS] = { 0.0, 5.0e-3, 2.0e-4, 2.0 };
-        check_err("young_lmb_rc", formula_solve(15, y, 0, &ans), SOLVE_OK);
-        check_near("young_lmb", ans, 5.0e-7, 1e-9);
-
-        /* Doppler: fs=440 Hz, v=343 m/s, vs=30 m/s -> fd=482.172524 Hz */
-        double d[MAX_VARS] = { 0.0, 440.0, 343.0, 30.0 };
-        check_err("doppler_fd_rc", formula_solve(8, d, 0, &ans), SOLVE_OK);
-        check_near("doppler_fd", ans, 440.0 * 343.0 / 313.0, 1e-9);
-    }
+    /* 2. End-to-end exact formatted string tests across ALL 21 formulas (exam values) */
+    check_exam_str("exam_F1_P",      0,  0, NULL,  "10",   "40",   NULL,  "0.25");
+    check_exam_str("exam_F2_V2",     1,  3, "100", "6",    "20",   NULL,  "30");
+    check_exam_str("exam_F3_F2",     2,  2, "30",  "0.01", NULL,   "0.5", "1500");
+    check_exam_str("exam_F4_Fb",     3,  0, NULL,  "48",   "12",   NULL,  "36");
+    check_exam_str("exam_F5_x",      4,  2, "2",   "200",  NULL,   NULL,  "0.01");
+    check_exam_str("exam_F6_T",      5,  0, NULL,  "6.8",  "680",  NULL,  "0.01");
+    check_exam_str("exam_F7_d",      6,  0, NULL,  "340",  "4",    NULL,  "680");
+    check_exam_str("exam_F8_v",      7,  0, NULL,  "2",    "340",  NULL,  "680");
+    check_exam_str("exam_F9_fd",     8,  0, NULL,  "300",  "340",  "40",  "340");
+    check_exam_str("exam_F10_fn",    9,  0, NULL,  "3",    "90",   NULL,  "270");
+    check_exam_str("exam_F11_E",    10,  0, NULL,  "1256.6370614359173", "2", NULL, "25");
+    check_exam_str("exam_F12_f",    11,  0, NULL,  "60",   NULL,   NULL,  "30");
+    check_exam_str("exam_F13_di",   12,  2, "10",  "30",   NULL,   NULL,  "15");
+    check_exam_str("exam_F13_virt", 12,  2, "12",  "6",    NULL,   NULL,  "-12");
+    check_exam_str("exam_F14_hi",   13,  0, NULL,  "4",    "15",   "5",   "-12");
+    check_exam_str("exam_F15_v",    14,  1, "2",   NULL,   NULL,   NULL,  "1.5E8");
+    check_exam_str("exam_F16_lmb",  15,  0, NULL,  "0.003","0.0004","2",  "6E-7");
+    check_exam_str("exam_F17_q",    16,  0, NULL,  "2",    NULL,   NULL,  "3.2E-19");
+    check_exam_str("exam_F18_bug",  17,  0, NULL,  "4E-6", "2E-6", "0.3", "0.8");
+    check_exam_str("exam_F18_big",  17,  0, NULL,  "4",    "1",    "3",   "4E9");
+    check_exam_str("exam_F18_negF", 17,  0, NULL,  "2E-6", "-3E-6","0.3", "-0.6");
+    check_exam_str("exam_F18_r",    17,  3, "-0.6","2E-6", "-3E-6",NULL,  "0.3");
+    check_exam_str("exam_F19_E",    18,  0, NULL,  "540",  "2",    NULL,  "270");
+    check_exam_str("exam_F20_W",    19,  0, NULL,  "3",    "12",   NULL,  "36");
+    check_exam_str("exam_F21_C",    20,  0, NULL,  "3",    "12",   NULL,  "0.25");
 
     /* 3. Error guards: division by zero & negative sqrt */
     {
-        double z[MAX_VARS] = { 0.0, 10.0, 0.0, 0.0 }, ans = 0.0;
+        double ans = 0.0;
+        double z[MAX_VARS] = { 0.0, 10.0, 0.0, 0.0 };
         check_err("div0_pressure", formula_solve(0, z, 0, &ans), SOLVE_ERR_DIV0);
         double d0[MAX_VARS] = { 0.0, 440.0, 340.0, 340.0 };
         check_err("div0_doppler", formula_solve(8, d0, 0, &ans), SOLVE_ERR_DIV0);
         double m0[MAX_VARS] = { 10.0, 10.0, 0.0, 0.0 };
-        check_err("div0_mirror", formula_solve(12, m0, 2, &ans), SOLVE_ERR_DIV0);
+        check_err("div0_mirror_eq", formula_solve(12, m0, 2, &ans), SOLVE_ERR_DIV0);
+        double mr0[MAX_VARS] = { 0.0, 0.0, 15.0, 0.0 };
+        check_err("div0_mirror_do0", formula_solve(12, mr0, 0, &ans), SOLVE_ERR_DIV0);
+        double mr1[MAX_VARS] = { 0.0, 10.0, 0.0, 0.0 };
+        check_err("div0_mirror_di0", formula_solve(12, mr1, 0, &ans), SOLVE_ERR_DIV0);
+        double mr2[MAX_VARS] = { 0.0, 0.0, 15.0, 0.0 };
+        check_err("div0_mirror_f0", formula_solve(12, mr2, 2, &ans), SOLVE_ERR_DIV0);
         double neg_e[MAX_VARS] = { 10.0, -50.0, 0.0, 0.0 };
         check_err("dom_illum", formula_solve(10, neg_e, 2, &ans), SOLVE_ERR_DOM);
+        double neg_c[MAX_VARS] = { 0.6, 2.0e-6, -3.0e-6, 0.0 };
+        check_err("dom_coulomb_r", formula_solve(17, neg_c, 3, &ans), SOLVE_ERR_DOM);
     }
 
-    /* 4. Parser & formatter tests */
+    /* 4. Parser tests */
     check_parse("1.6E-19", 1, 1.6e-19);
+    check_parse("4E-6", 1, 4.0e-6);
     check_parse("3e8", 1, 3.0e8);
+    check_parse("-12", 1, -12.0);
     check_parse("-0.05", 1, -0.05);
     check_parse(".5", 1, 0.5);
     check_parse("0", 1, 0.0);
@@ -146,18 +187,36 @@ int main(void)
     check_parse("1E-", 0, 0.0);
     check_parse("12abc", 0, 0.0);
 
+    /* 5. Exact formatter tests (required exam values + carry/rounding edges) */
     check_fmt(0.0, "0");
-    check_fmt(15.0, "15");
-    check_fmt(-10.0, "-10");
-    check_fmt(9.81, "9.81");
-    check_fmt(1.6e-19, "1.6e-19");
-    check_fmt(3.0e8, "3e+8");
-    check_fmt(9.0e9, "9e+9");
+    check_fmt(-0.0, "0");
+    check_fmt(0.8, "0.8");
+    check_fmt(0.25, "0.25");
+    check_fmt(0.01, "0.01");
+    check_fmt(-12.0, "-12");
+    check_fmt(30.0, "30");
+    check_fmt(680.0, "680");
+    check_fmt(1500.0, "1500");
+    check_fmt(1.5e8, "1.5E8");
+    check_fmt(4.0e9, "4E9");
+    check_fmt(3.2e-19, "3.2E-19");
+    check_fmt(36.0, "36");
+    check_fmt(270.0, "270");
+    check_fmt(1.6e-19, "1.6E-19");
+    check_fmt(3.0e8, "3E8");
+    check_fmt(9.0e9, "9E9");
     check_fmt(482.172524, "482.173");
-    check_fmt(5.0e-7, "5e-7");
+    check_fmt(5.0e-7, "5E-7");
+    check_fmt(1e-3, "0.001");
+    check_fmt(9.99e-4, "9.99E-4");
+    check_fmt(0.9999999, "1");
+    check_fmt(999999.9, "1E6");
+    check_fmt(9.999999e8, "1E9");
+    check_fmt(NAN, "ERR");
+    check_fmt(INFINITY, "ERR");
 
     if (failures == 0) {
-        printf("ALL TESTS PASSED (%d formula unknown solves + sheet examples + guards + parser/formatter)\n",
+        printf("ALL TESTS PASSED (%d round-trips + 25 exam exact-string cases + guards + parser/formatter)\n",
                total_cases);
         return 0;
     }
