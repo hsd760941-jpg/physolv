@@ -220,11 +220,11 @@ int main(void)
 
     /* 6. Instant Unit Converter tests (all 9 conversions + guards + Coulomb e2e) */
     {
-        struct {
+        static const struct {
             int id;
             const char *in_s;
             const char *expect;
-        } static const unit_cases[UNIT_CONV_COUNT] = {
+        } unit_cases[UNIT_CONV_COUNT] = {
             { 0, "30",  "0.3"    }, /* cm -> m */
             { 1, "25",  "0.025"  }, /* mm -> m */
             { 2, "500", "5E-7"   }, /* nm -> m */
