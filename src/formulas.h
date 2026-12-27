@@ -1,7 +1,9 @@
 #ifndef PHYSOLV_FORMULAS_H
 #define PHYSOLV_FORMULAS_H
 
-#include "config.h"
+#ifndef MAX_VARS
+#define MAX_VARS 4
+#endif
 
 #define FORMULA_COUNT 21
 
