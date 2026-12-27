@@ -4,11 +4,14 @@
  */
 #include "formulas.h"
 #include "numfmt.h"
+#include "units.h"
 #include <math.h>
 #include <stdio.h>
 #include <string.h>
 
 static int failures = 0;
+static char g_buf[32];
+static char g_c1[32], g_c2[32], g_c3[32];
 
 static void check_near(const char *label, double got, double expected, double rel_tol)
 {
@@ -81,8 +84,8 @@ static void check_exam_str(const char *label, int fid, int u,
 
 int main(void)
 {
-    /* Reference consistent tuples for ALL 21 formulas */
-    const double refs[FORMULA_COUNT][MAX_VARS] = {
+    /* Reference consistent tuples for ALL 21 formulas (static for <512 B stack) */
+    static const double refs[FORMULA_COUNT][MAX_VARS] = {
         { 50.0, 200.0, 4.0, 0.0 },                                  /* 0: P=F/A */
         { 100.0, 6.0, 300.0, 2.0 },                                 /* 1: P1V1=P2V2 */
         { 10.0, 0.02, 500.0, 1.0 },                                 /* 2: F1/A1=F2/A2 */
@@ -215,8 +218,55 @@ int main(void)
     check_fmt(NAN, "ERR");
     check_fmt(INFINITY, "ERR");
 
+    /* 6. Instant Unit Converter tests (all 9 conversions + guards + Coulomb e2e) */
+    {
+        struct {
+            int id;
+            const char *in_s;
+            const char *expect;
+        } static const unit_cases[UNIT_CONV_COUNT] = {
+            { 0, "30",  "0.3"    }, /* cm -> m */
+            { 1, "25",  "0.025"  }, /* mm -> m */
+            { 2, "500", "5E-7"   }, /* nm -> m */
+            { 3, "4",   "4E-6"   }, /* uC -> C */
+            { 4, "7",   "7E-9"   }, /* nC -> C */
+            { 5, "2.5", "2500"   }, /* km/kHz/kV -> base */
+            { 6, "3.2", "3.2E6"  }, /* MHz -> Hz */
+            { 7, "250", "0.25"   }, /* mL -> L */
+            { 8, "27",  "300.15" }, /* C -> K */
+        };
+        for (int i = 0; i < UNIT_CONV_COUNT; i++) {
+            int ok = unit_convert_str(unit_cases[i].id, unit_cases[i].in_s, g_buf, sizeof(g_buf));
+            if (!ok) {
+                printf("FAIL [unit %d]: conversion returned 0\n", i);
+                failures++;
+            } else if (strcmp(g_buf, unit_cases[i].expect) != 0) {
+                printf("FAIL [unit %d]: '%s' -> got '%s', expected '%s'\n",
+                       i, unit_cases[i].in_s, g_buf, unit_cases[i].expect);
+                failures++;
+            }
+        }
+        /* Negative/invalid guards */
+        if (unit_convert_str(-1, "10", g_buf, sizeof(g_buf)) != 0 ||
+            unit_convert_str(UNIT_CONV_COUNT, "10", g_buf, sizeof(g_buf)) != 0 ||
+            unit_convert_str(0, "", g_buf, sizeof(g_buf)) != 0 ||
+            unit_convert_str(0, "abc", g_buf, sizeof(g_buf)) != 0) {
+            printf("FAIL [unit guards]: invalid input accepted\n");
+            failures++;
+        }
+        /* End-to-end: convert 4 uC, 2 uC, 30 cm -> feed into Coulomb -> 0.8 N */
+        if (!unit_convert_str(3, "4", g_c1, sizeof(g_c1)) ||
+            !unit_convert_str(3, "2", g_c2, sizeof(g_c2)) ||
+            !unit_convert_str(0, "30", g_c3, sizeof(g_c3))) {
+            printf("FAIL [unit->coulomb]: conversion failed\n");
+            failures++;
+        } else {
+            check_exam_str("e2e_unit_coulomb", 17, 0, NULL, g_c1, g_c2, g_c3, "0.8");
+        }
+    }
+
     if (failures == 0) {
-        printf("ALL TESTS PASSED (%d round-trips + 25 exam exact-string cases + guards + parser/formatter)\n",
+        printf("ALL TESTS PASSED (%d round-trips + 25 exam exact-string cases + 9 unit convs + guards + parser/formatter)\n",
                total_cases);
         return 0;
     }

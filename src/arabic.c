@@ -90,10 +90,15 @@ static uint16_t lam_alef_ligature(uint32_t alef_cp, int joined_prev)
     }
 }
 
+/* Distinct static BSS scratch buffers (no stack overflow, no caller/callee aliasing) */
+static uint32_t g_shape_cps[MAX_LINE_GLYPHS];
+static uint8_t  g_reorder_cls[MAX_LINE_GLYPHS];
+static uint8_t  g_reorder_keep_brk[MAX_LINE_GLYPHS];
+static uint16_t g_meas_glyphs[MAX_LINE_GLYPHS];
+
 int ar_shape_line(const char *utf8, size_t len, uint16_t *out_glyphs, int max_glyphs)
 {
-    /* First decode non-diacritic codepoints into a local buffer */
-    uint32_t cps[MAX_LINE_GLYPHS];
+    /* First decode non-diacritic codepoints into static BSS buffer */
     int n = 0;
     size_t i = 0;
 
@@ -107,18 +112,18 @@ int ar_shape_line(const char *utf8, size_t len, uint16_t *out_glyphs, int max_gl
         if (is_arabic_diacritic(cp)) continue;
         if (cp == '\r' || cp == '\n') continue;
         if (cp == '\t') cp = ' ';
-        cps[n++] = cp;
+        g_shape_cps[n++] = cp;
     }
 
     int out_n = 0;
     int prev_joins_left = 0;
 
     for (int k = 0; k < n && out_n < max_glyphs; k++) {
-        uint32_t cur = cps[k];
+        uint32_t cur = g_shape_cps[k];
 
         /* Handle mandatory Lam-Alef ligatures */
         if (cur == 0x0644 && (k + 1) < n) {
-            uint16_t lig = lam_alef_ligature(cps[k + 1], prev_joins_left);
+            uint16_t lig = lam_alef_ligature(g_shape_cps[k + 1], prev_joins_left);
             if (lig != 0) {
                 out_glyphs[out_n++] = lig;
                 prev_joins_left = 0; /* Lam-Alef never joins to following letter */
@@ -129,7 +134,7 @@ int ar_shape_line(const char *utf8, size_t len, uint16_t *out_glyphs, int max_gl
 
         const ar_form_t *f = get_form(cur);
         if (f) {
-            int next_joins_right = (k + 1 < n) ? joins_right(cps[k + 1]) : 0;
+            int next_joins_right = (k + 1 < n) ? joins_right(g_shape_cps[k + 1]) : 0;
             int join_prev = prev_joins_left && (f->fin != 0 || f->med != 0);
             int join_next = next_joins_right && (f->ini != 0 || f->med != 0);
 
@@ -237,12 +242,10 @@ int ar_reorder_visual(uint16_t *glyphs, int count, int force_ltr)
     if (!is_rtl) return 0;
 
     /* Classify tokens in logical order */
-    uint8_t cls[MAX_LINE_GLYPHS];
-    uint8_t keep_ltr_brk[MAX_LINE_GLYPHS];
     int lim = (count < MAX_LINE_GLYPHS) ? count : MAX_LINE_GLYPHS;
     for (int i = 0; i < lim; i++) {
-        cls[i] = (uint8_t)glyph_class(glyphs[i]);
-        keep_ltr_brk[i] = 0;
+        g_reorder_cls[i] = (uint8_t)glyph_class(glyphs[i]);
+        g_reorder_keep_brk[i] = 0;
     }
 
     /* Treat paired brackets enclosing an LTR span (e.g. [CH1], (Newton), [EX1])
@@ -260,24 +263,24 @@ int ar_reorder_visual(uint16_t *glyphs, int count, int force_ltr)
         for (int j = i + 1; j < lim; j++) {
             if (glyphs[j] == close) { match = j; break; }
             if (glyphs[j] == open) break;
-            if (cls[j] == CLS_LTR) has_ltr = 1;
-            else if (cls[j] == CLS_RTL) has_rtl = 1;
+            if (g_reorder_cls[j] == CLS_LTR) has_ltr = 1;
+            else if (g_reorder_cls[j] == CLS_RTL) has_rtl = 1;
         }
         if (match > i + 1 && has_ltr && !has_rtl) {
             for (int k = i; k <= match; k++) {
-                cls[k] = CLS_LTR;
-                keep_ltr_brk[k] = 1;
+                g_reorder_cls[k] = CLS_LTR;
+                g_reorder_keep_brk[k] = 1;
             }
         }
     }
 
     /* Mirror remaining brackets in RTL context (unless strictly inside an LTR span) */
     for (int i = 0; i < lim; i++) {
-        if (keep_ltr_brk[i]) continue;
+        if (g_reorder_keep_brk[i]) continue;
         uint16_t m = mirror_bracket(glyphs[i]);
         if (m != glyphs[i]) {
-            int prev_ltr = (i > 0 && cls[i - 1] == CLS_LTR);
-            int next_ltr = (i + 1 < lim && cls[i + 1] == CLS_LTR);
+            int prev_ltr = (i > 0 && g_reorder_cls[i - 1] == CLS_LTR);
+            int next_ltr = (i + 1 < lim && g_reorder_cls[i + 1] == CLS_LTR);
             if (!(prev_ltr && next_ltr))
                 glyphs[i] = m;
         }
@@ -287,12 +290,12 @@ int ar_reorder_visual(uint16_t *glyphs, int count, int force_ltr)
        so math formulas (F = m * a, 9.81 m/s^2), dates (2026-12-27),
        and hyphenated words (fx-CG50, UTF-8) stay intact LTR. */
     for (int i = 0; i < lim; i++) {
-        if (cls[i] != CLS_NEU || is_arabic_punct(glyphs[i])) continue;
+        if (g_reorder_cls[i] != CLS_NEU || is_arabic_punct(glyphs[i])) continue;
         int l = i - 1;
-        while (l >= 0 && cls[l] == CLS_NEU && !is_arabic_punct(glyphs[l])) l--;
+        while (l >= 0 && g_reorder_cls[l] == CLS_NEU && !is_arabic_punct(glyphs[l])) l--;
         int r = i + 1;
-        while (r < lim && cls[r] == CLS_NEU && !is_arabic_punct(glyphs[r])) r++;
-        if (l >= 0 && r < lim && cls[l] == CLS_LTR && cls[r] == CLS_LTR) {
+        while (r < lim && g_reorder_cls[r] == CLS_NEU && !is_arabic_punct(glyphs[r])) r++;
+        if (l >= 0 && r < lim && g_reorder_cls[l] == CLS_LTR && g_reorder_cls[r] == CLS_LTR) {
             /* Keep bracket pair untouched if mirroring was applied */
             if (glyphs[i] == '(' || glyphs[i] == ')' ||
                 glyphs[i] == '[' || glyphs[i] == ']' ||
@@ -300,11 +303,11 @@ int ar_reorder_visual(uint16_t *glyphs, int count, int force_ltr)
                 glyphs[i] == 0x00AB || glyphs[i] == 0x00BB) {
                 /* Only promote parens inside math like (10)^2 */
                 if ((glyphs[i] == '(' || glyphs[i] == ')') &&
-                    ((i > 0 && cls[i - 1] == CLS_LTR) || (i + 1 < lim && cls[i + 1] == CLS_LTR))) {
-                    cls[i] = CLS_LTR;
+                    ((i > 0 && g_reorder_cls[i - 1] == CLS_LTR) || (i + 1 < lim && g_reorder_cls[i + 1] == CLS_LTR))) {
+                    g_reorder_cls[i] = CLS_LTR;
                 }
             } else {
-                cls[i] = CLS_LTR;
+                g_reorder_cls[i] = CLS_LTR;
             }
         }
     }
@@ -313,17 +316,17 @@ int ar_reorder_visual(uint16_t *glyphs, int count, int force_ltr)
     /* Reverse entire line into RTL visual order */
     reverse_range(glyphs, 0, lim - 1);
     for (int l = 0, r = lim - 1; l < r; l++, r--) {
-        uint8_t t = cls[l];
-        cls[l] = cls[r];
-        cls[r] = t;
+        uint8_t t = g_reorder_cls[l];
+        g_reorder_cls[l] = g_reorder_cls[r];
+        g_reorder_cls[r] = t;
     }
 
     /* Reverse each maximal LTR run back to left-to-right */
     int i = 0;
     while (i < lim) {
-        if (cls[i] == CLS_LTR) {
+        if (g_reorder_cls[i] == CLS_LTR) {
             int j = i;
-            while (j < lim && cls[j] == CLS_LTR) j++;
+            while (j < lim && g_reorder_cls[j] == CLS_LTR) j++;
             reverse_range(glyphs, i, j - 1);
             i = j;
         } else {
@@ -336,11 +339,10 @@ int ar_reorder_visual(uint16_t *glyphs, int count, int force_ltr)
 
 int ar_measure_utf8(const char *utf8, size_t len)
 {
-    uint16_t glyphs[MAX_LINE_GLYPHS];
-    int n = ar_shape_line(utf8, len, glyphs, MAX_LINE_GLYPHS);
+    int n = ar_shape_line(utf8, len, g_meas_glyphs, MAX_LINE_GLYPHS);
     int w = 0;
     for (int i = 0; i < n; i++) {
-        w += font_ar_get(glyphs[i])->width;
+        w += font_ar_get(g_meas_glyphs[i])->width;
     }
     return w;
 }

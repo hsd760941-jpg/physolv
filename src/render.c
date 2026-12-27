@@ -37,27 +37,28 @@ int r_draw_glyph(int x, int y, uint16_t cp, uint16_t color, int clip_top, int cl
     return w;
 }
 
+static uint16_t g_render_glyphs[MAX_LINE_GLYPHS];
+
 void r_draw_text_box(int x_left, int x_right, int y, const char *utf8, size_t len,
                      uint16_t color, int clip_top, int clip_bot, int dir_mode)
 {
     if (!utf8 || len == 0) return;
 
-    uint16_t glyphs[MAX_LINE_GLYPHS];
-    int n = ar_shape_line(utf8, len, glyphs, MAX_LINE_GLYPHS);
+    int n = ar_shape_line(utf8, len, g_render_glyphs, MAX_LINE_GLYPHS);
     if (n <= 0) return;
 
-    int is_rtl = ar_reorder_visual(glyphs, n, dir_mode);
+    int is_rtl = ar_reorder_visual(g_render_glyphs, n, dir_mode);
 
     int total_w = 0;
     for (int i = 0; i < n; i++) {
-        total_w += font_ar_get(glyphs[i])->width;
+        total_w += font_ar_get(g_render_glyphs[i])->width;
     }
 
     int x = is_rtl ? (x_right - total_w) : x_left;
     for (int i = 0; i < n; i++) {
-        const ar_glyph_t *g = font_ar_get(glyphs[i]);
+        const ar_glyph_t *g = font_ar_get(g_render_glyphs[i]);
         if (x >= x_left - FONT_CELL_W && x < x_right) {
-            r_draw_glyph(x, y, glyphs[i], color, clip_top, clip_bot);
+            r_draw_glyph(x, y, g_render_glyphs[i], color, clip_top, clip_bot);
         }
         x += g->width;
         if (x >= x_right) break;

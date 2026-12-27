@@ -1,0 +1,29 @@
+p1_matter_waves.png:
+  type: bopti-image
+  profile: rgb565
+  name: img_p1_matter_waves
+
+p2_sound_light.png:
+  type: bopti-image
+  profile: rgb565
+  name: img_p2_sound_light
+
+p3_mirrors.png:
+  type: bopti-image
+  profile: rgb565
+  name: img_p3_mirrors
+
+p4_refraction_lenses.png:
+  type: bopti-image
+  profile: rgb565
+  name: img_p4_refraction_lenses
+
+p5_interference_static.png:
+  type: bopti-image
+  profile: rgb565
+  name: img_p5_interference_static
+
+p6_electric_fields.png:
+  type: bopti-image
+  profile: rgb565
+  name: img_p6_electric_fields
