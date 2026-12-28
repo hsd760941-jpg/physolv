@@ -25,7 +25,7 @@
 #define RES_BOTTOM      201
 
 /* Limits */
-#define MAX_VARS          4
+#define MAX_VARS          6
 #define MAX_INPUT_LEN    18
 #define MAX_LINE_GLYPHS 256
 

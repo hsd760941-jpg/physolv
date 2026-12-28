@@ -24,6 +24,19 @@ typedef struct {
     char res_msg[96];
 } solver_t;
 
+/* Display order across chapters (Ch1..Ch9) while preserving formula IDs 0..24 */
+static const int MENU_ORDER[FORMULA_COUNT] = {
+    0, 1, 21, 22, 2, 3,
+    4, 5,
+    6, 7, 8, 9,
+    10, 23,
+    11, 12,
+    13, 14, 24,
+    15,
+    16, 17,
+    18, 19, 20
+};
+
 /* All mutable state & scratch buffers live in static BSS (SH-4A < 512 B stack rule). */
 static solver_t g_solver;
 static double   g_vals[MAX_VARS];
@@ -392,6 +405,16 @@ static void solver_compute(solver_t *s, const formula_t *f)
         set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: جذر لعدد سالب");
         return;
     }
+    if (rc == SOLVE_ERR_TIR) {
+        s->state = RES_ERR;
+        set_cstr(s->res_msg, sizeof(s->res_msg), "انعكاس كلي داخلي!");
+        return;
+    }
+    if (rc == SOLVE_ERR_MALUS) {
+        s->state = RES_ERR;
+        set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: 0 <= I2/I1 <= 1");
+        return;
+    }
     if (rc != SOLVE_OK) {
         s->state = RES_ERR;
         set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي");
@@ -403,12 +426,12 @@ static void solver_compute(solver_t *s, const formula_t *f)
     s->state = RES_OK;
 }
 
-static void solver_draw(const solver_t *s, const formula_t *f)
+static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
 {
     r_clear();
 
     snprintf(g_hdr_ar, sizeof(g_hdr_ar), "[%s] %s", f->chapter_ar, f->name_ar);
-    snprintf(g_hdr_num, sizeof(g_hdr_num), "#%d/%d", f->id + 1, FORMULA_COUNT);
+    snprintf(g_hdr_num, sizeof(g_hdr_num), "#%d/%d", menu_pos + 1, FORMULA_COUNT);
     r_draw_header(g_hdr_ar, g_hdr_num);
 
     /* Blue/cyan LTR formula display box */
@@ -419,45 +442,84 @@ static void solver_draw(const solver_t *s, const formula_t *f)
     r_draw_ascii(eq_x, EQ_TOP + 3, f->eq_ltr, COL_EQ_TEXT);
 
     /* Variable input rows */
-    int y = VAR_START_Y;
-    for (int i = 0; i < f->var_count; i++) {
-        const var_spec_t *vs = &f->vars[i];
-        int active = (i == s->focus);
-        int is_empty = (s->inputs[i][0] == '\0');
-        int is_solved = (s->state == RES_OK && s->solved_var == i);
+    if (f->var_count == 6) {
+        /* 3-row x 2-column grid for Combined Gas Law:
+           Left col: 0=P1, 1=V1, 2=T1 | Right col: 3=P2, 4=V2, 5=T2 */
+        for (int i = 0; i < 6; i++) {
+            const var_spec_t *vs = &f->vars[i];
+            int col = i / 3;
+            int row = i % 3;
+            int x0 = (col == 0) ? 6 : 200;
+            int x1 = (col == 0) ? 194 : (SCREEN_W - 7);
+            int y = 50 + row * 26;
+            int active = (i == s->focus);
+            int is_empty = (s->inputs[i][0] == '\0');
+            int is_solved = (s->state == RES_OK && s->solved_var == i);
 
-        if (active) {
-            drect(4, y, SCREEN_W - 5, y + VAR_ROW_H - 3, C_RGB(4, 7, 13));
-        }
+            uint16_t box_fill = active ? COL_INPUT_ACT : COL_INPUT_BG;
+            uint16_t box_bdr = is_solved ? COL_SEL_BORDER : (active ? COL_INPUT_FOCUS : COL_INPUT_BORDER);
+            r_draw_box(x0 + 36, y + 1, x1 - 48, y + 22, box_fill, box_bdr);
 
-        /* Unit on left */
-        r_draw_ascii(8, y + 3, vs->unit, COL_TEXT_DIM);
-
-        /* Input box */
-        uint16_t box_fill = active ? COL_INPUT_ACT : COL_INPUT_BG;
-        uint16_t box_bdr = is_solved ? COL_SEL_BORDER : (active ? COL_INPUT_FOCUS : COL_INPUT_BORDER);
-        r_draw_box(50, y + 1, 206, y + VAR_ROW_H - 4, box_fill, box_bdr);
-
-        if (is_solved) {
-            r_draw_ascii(56, y + 3, s->res_val, COL_RES_TEXT);
-        } else if (is_empty) {
-            r_draw_ascii(56, y + 3, "?", active ? COL_GOLD : COL_TEXT_DIM);
-        } else {
-            int cx = r_draw_ascii(56, y + 3, s->inputs[i], COL_TEXT);
-            if (active && cx < 200) {
-                drect(cx + 1, y + 4, cx + 2, y + 16, COL_CYAN);
+            r_draw_ascii(x0 + 2, y + 3, vs->unit, COL_TEXT_DIM);
+            if (is_solved) {
+                r_draw_ascii(x0 + 41, y + 3, s->res_val, COL_RES_TEXT);
+            } else if (is_empty) {
+                r_draw_ascii(x0 + 41, y + 3, "?", active ? COL_GOLD : COL_TEXT_DIM);
+            } else {
+                int cx = r_draw_ascii(x0 + 41, y + 3, s->inputs[i], COL_TEXT);
+                if (active && cx < x1 - 52) {
+                    drect(cx + 1, y + 4, cx + 2, y + 17, COL_CYAN);
+                }
             }
+            r_draw_ascii(x1 - 44, y + 3, vs->sym, active ? COL_GOLD : COL_CYAN);
+            r_draw_text_box(x1 - 24, x1 - 2, y + 2,
+                            (row == 0) ? "ض" : ((row == 1) ? "ح" : "ك"),
+                            2, active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, 2);
         }
+        const char *tnote = "T بالكلفن = C + 273";
+        r_draw_text_box(12, SCREEN_W - 12, 130, tnote, strlen(tnote),
+                        COL_GOLD, 128, 150, 2);
+    } else {
+        int y = VAR_START_Y;
+        for (int i = 0; i < f->var_count; i++) {
+            const var_spec_t *vs = &f->vars[i];
+            int active = (i == s->focus);
+            int is_empty = (s->inputs[i][0] == '\0');
+            int is_solved = (s->state == RES_OK && s->solved_var == i);
 
-        /* Symbol badge */
-        r_draw_ascii(212, y + 3, vs->sym, active ? COL_GOLD : COL_CYAN);
+            if (active) {
+                drect(4, y, SCREEN_W - 5, y + VAR_ROW_H - 3, C_RGB(4, 7, 13));
+            }
 
-        /* Arabic variable label (right-aligned) */
-        r_draw_text_box(246, SCREEN_W - 8, y + 2,
-                        vs->ar_label, strlen(vs->ar_label),
-                        active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, 2);
+            /* Unit on left */
+            r_draw_ascii(8, y + 3, vs->unit, COL_TEXT_DIM);
 
-        y += VAR_ROW_H;
+            /* Input box */
+            uint16_t box_fill = active ? COL_INPUT_ACT : COL_INPUT_BG;
+            uint16_t box_bdr = is_solved ? COL_SEL_BORDER : (active ? COL_INPUT_FOCUS : COL_INPUT_BORDER);
+            r_draw_box(50, y + 1, 206, y + VAR_ROW_H - 4, box_fill, box_bdr);
+
+            if (is_solved) {
+                r_draw_ascii(56, y + 3, s->res_val, COL_RES_TEXT);
+            } else if (is_empty) {
+                r_draw_ascii(56, y + 3, "?", active ? COL_GOLD : COL_TEXT_DIM);
+            } else {
+                int cx = r_draw_ascii(56, y + 3, s->inputs[i], COL_TEXT);
+                if (active && cx < 200) {
+                    drect(cx + 1, y + 4, cx + 2, y + 16, COL_CYAN);
+                }
+            }
+
+            /* Symbol badge */
+            r_draw_ascii(212, y + 3, vs->sym, active ? COL_GOLD : COL_CYAN);
+
+            /* Arabic variable label (right-aligned) */
+            r_draw_text_box(246, SCREEN_W - 8, y + 2,
+                            vs->ar_label, strlen(vs->ar_label),
+                            active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, 2);
+
+            y += VAR_ROW_H;
+        }
     }
 
     /* Result / status box */
@@ -497,13 +559,13 @@ static void solver_draw(const solver_t *s, const formula_t *f)
     dupdate();
 }
 
-static void solver_run(const formula_t *f)
+static void solver_run(const formula_t *f, int menu_pos)
 {
     memset(&g_solver, 0, sizeof(g_solver));
     g_solver.solved_var = -1;
 
     for (;;) {
-        solver_draw(&g_solver, f);
+        solver_draw(&g_solver, f, menu_pos);
 
         key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, NULL);
         if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
@@ -528,6 +590,13 @@ static void solver_run(const formula_t *f)
 
         case KEY_DOWN:
             g_solver.focus = (g_solver.focus + 1) % f->var_count;
+            break;
+
+        case KEY_LEFT:
+        case KEY_RIGHT:
+            if (f->var_count == 6) {
+                g_solver.focus = (g_solver.focus + 3) % 6;
+            }
             break;
 
         case KEY_F1: /* Clear all */
@@ -607,7 +676,7 @@ static void menu_draw(int sel, int top)
     for (int r = 0; r < MENU_ROWS_VIS; r++) {
         int idx = top + r;
         if (idx >= FORMULA_COUNT) break;
-        const formula_t *f = &FORMULAS[idx];
+        const formula_t *f = &FORMULAS[MENU_ORDER[idx]];
         int y = MENU_TOP + r * MENU_ROW_H;
         int is_sel = (idx == sel);
 
@@ -671,7 +740,7 @@ int main(void)
         } else if (ev.key == KEY_F5) {
             unit_standalone_run();
         } else if (ev.key == KEY_EXE || ev.key == KEY_F6) {
-            solver_run(&FORMULAS[sel]);
+            solver_run(&FORMULAS[MENU_ORDER[sel]], sel);
         }
     }
 

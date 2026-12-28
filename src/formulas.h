@@ -2,21 +2,24 @@
 #define PHYSOLV_FORMULAS_H
 
 #ifndef MAX_VARS
-#define MAX_VARS 4
+#define MAX_VARS 6
 #endif
 
-#define FORMULA_COUNT 21
+#define FORMULA_COUNT 25
 
 #define PHYS_PI  3.14159265358979323846
 #define PHYS_C   3.0e8
 #define PHYS_E   1.6e-19
 #define PHYS_K   9.0e9
+#define PHYS_R   8.314
 
 #define SOLVE_OK         0
 #define SOLVE_ERR_DIV0  -1
 #define SOLVE_ERR_DOM   -2
 #define SOLVE_ERR_NAN   -3
 #define SOLVE_ERR_ID    -4
+#define SOLVE_ERR_TIR   -5
+#define SOLVE_ERR_MALUS -6
 
 typedef struct {
     const char *ar_label;

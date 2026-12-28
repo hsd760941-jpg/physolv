@@ -57,8 +57,8 @@ static void check_exam_str(const char *label, int fid, int u,
                            const char *s0, const char *s1, const char *s2, const char *s3,
                            const char *expect)
 {
-    const char *raw[MAX_VARS] = { s0, s1, s2, s3 };
-    double v[MAX_VARS] = { 0.0, 0.0, 0.0, 0.0 };
+    const char *raw[MAX_VARS] = { s0, s1, s2, s3, NULL, NULL };
+    double v[MAX_VARS] = { 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
     for (int i = 0; i < FORMULAS[fid].var_count; i++) {
         if (i == u) continue;
         if (!parse_double(raw[i], &v[i])) {
@@ -84,29 +84,33 @@ static void check_exam_str(const char *label, int fid, int u,
 
 int main(void)
 {
-    /* Reference consistent tuples for ALL 21 formulas (static for <512 B stack) */
+    /* Reference consistent tuples for ALL 25 formulas (static for <512 B stack) */
     static const double refs[FORMULA_COUNT][MAX_VARS] = {
-        { 50.0, 200.0, 4.0, 0.0 },                                  /* 0: P=F/A */
-        { 100.0, 6.0, 300.0, 2.0 },                                 /* 1: P1V1=P2V2 */
-        { 10.0, 0.02, 500.0, 1.0 },                                 /* 2: F1/A1=F2/A2 */
-        { 3.0, 15.0, 12.0, 0.0 },                                   /* 3: Fb=Wa-Ww */
-        { 40.0, 200.0, 0.2, 0.0 },                                  /* 4: F=kx */
-        { 0.005, 1.7, 340.0, 0.0 },                                 /* 5: T=L/v */
-        { 170.0, 340.0, 1.0, 0.0 },                                 /* 6: d=vt/2 */
-        { 340.0, 0.68, 500.0, 0.0 },                                /* 7: v=Lf */
-        { 547.945205479452, 500.0, 340.0, 29.75 },                  /* 8: Doppler approach */
-        { 1320.0, 3.0, 440.0, 0.0 },                                /* 9: fn=n*f1 */
-        { 1750.0 / (4.0 * PHYS_PI * 4.0), 1750.0, 2.0, 0.0 },       /* 10: E=P/(4pir^2) */
-        { 12.0, 24.0, 0.0, 0.0 },                                   /* 11: f=r/2 */
-        { 10.0, 30.0, 15.0, 0.0 },                                  /* 12: 1/f=1/do+1/di */
-        { -2.0, 4.0, 15.0, 30.0 },                                  /* 13: hi/ho=-di/do */
-        { 1.5, 2.0e8, 0.0, 0.0 },                                   /* 14: n=3e8/v */
-        { 6.0e-7, 3.0e-3, 4.0e-4, 2.0 },                            /* 15: Young Lmb=xd/L */
-        { 4.8e-19, 3.0, 0.0, 0.0 },                                 /* 16: q=n*1.6e-19 */
-        { 90.0, 1.0e-4, 1.0e-4, 1.0 },                              /* 17: Coulomb F=kq1q2/r^2 */
-        { 250.0, 0.5, 2.0e-3, 0.0 },                                /* 18: E=F/q */
-        { 24.0, 2.0, 12.0, 0.0 },                                   /* 19: W=q*V */
-        { 5.0e-6, 6.0e-5, 12.0, 0.0 },                              /* 20: C=q/V */
+        { 50.0, 200.0, 4.0, 0.0, 0.0, 0.0 },                            /* 0: P=F/A */
+        { 100.0, 6.0, 300.0, 2.0, 0.0, 0.0 },                           /* 1: P1V1=P2V2 */
+        { 10.0, 0.02, 500.0, 1.0, 0.0, 0.0 },                           /* 2: F1/A1=F2/A2 */
+        { 3.0, 15.0, 12.0, 0.0, 0.0, 0.0 },                             /* 3: Fb=Fg-Fapp */
+        { 40.0, 200.0, 0.2, 0.0, 0.0, 0.0 },                            /* 4: F=kx */
+        { 0.005, 1.7, 340.0, 0.0, 0.0, 0.0 },                           /* 5: T=L/v */
+        { 170.0, 340.0, 1.0, 0.0, 0.0, 0.0 },                           /* 6: d=vt/2 */
+        { 340.0, 0.68, 500.0, 0.0, 0.0, 0.0 },                          /* 7: v=Lf */
+        { 547.945205479452, 500.0, 340.0, 29.75, 0.0, 0.0 },            /* 8: Doppler approach */
+        { 1320.0, 3.0, 440.0, 0.0, 0.0, 0.0 },                          /* 9: fn=n*f1 */
+        { 1750.0 / (4.0 * PHYS_PI * 4.0), 1750.0, 2.0, 0.0, 0.0, 0.0 }, /* 10: E=P/(4pir^2) */
+        { 12.0, 24.0, 0.0, 0.0, 0.0, 0.0 },                             /* 11: f=r/2 */
+        { 10.0, 30.0, 15.0, 0.0, 0.0, 0.0 },                            /* 12: 1/f=1/do+1/di */
+        { -2.0, 4.0, 15.0, 30.0, 0.0, 0.0 },                            /* 13: hi/ho=-di/do */
+        { 1.5, 2.0e8, 0.0, 0.0, 0.0, 0.0 },                             /* 14: n=3e8/v */
+        { 6.0e-7, 3.0e-3, 4.0e-4, 2.0, 0.0, 0.0 },                      /* 15: Young Lmb=xd/L */
+        { 4.8e-19, 3.0, 0.0, 0.0, 0.0, 0.0 },                           /* 16: q=n*1.6e-19 */
+        { 90.0, 1.0e-4, 1.0e-4, 1.0, 0.0, 0.0 },                        /* 17: Coulomb F=kq1q2/r^2 */
+        { 250.0, 0.5, 2.0e-3, 0.0, 0.0, 0.0 },                          /* 18: E=F/q */
+        { 24.0, 2.0, 12.0, 0.0, 0.0, 0.0 },                             /* 19: W=q*V */
+        { 5.0e-6, 6.0e-5, 12.0, 0.0, 0.0, 0.0 },                        /* 20: C=q/V */
+        { 100.0, 2.0, 300.0, 200.0, 2.0, 600.0 },                       /* 21: Combined Gas Law */
+        { 498.84, 10.0, 2.0, 300.0, 0.0, 0.0 },                         /* 22: Ideal Gas Law PV=nRT */
+        { 100.0, 25.0, 60.0, 0.0, 0.0, 0.0 },                           /* 23: Malus I2=I1*cos^2(th) */
+        { 1.0, 30.0, 1.5, 19.47122063449069, 0.0, 0.0 },                /* 24: Snell n1sin1=n2sin2 */
     };
 
     /* 1. Round-trip every single variable of every single formula */
@@ -153,6 +157,32 @@ int main(void)
     check_exam_str("exam_F19_E",    18,  0, NULL,  "540",  "2",    NULL,  "270");
     check_exam_str("exam_F20_W",    19,  0, NULL,  "3",    "12",   NULL,  "36");
     check_exam_str("exam_F21_C",    20,  0, NULL,  "3",    "12",   NULL,  "0.25");
+    check_exam_str("exam_F22_PV",   22,  0, NULL,  "10",   "2",    "300", "498.84");
+    check_exam_str("exam_F23_I2",   23,  1, "100", NULL,   "60",   NULL,  "25");
+    check_exam_str("exam_F23_th",   23,  2, "100", "25",   NULL,   NULL,  "60");
+    check_exam_str("exam_F24_th2",  24,  3, "1",   "30",   "1.5",  NULL,  "19.4712");
+
+    /* 2b. New 6-var Combined Gas Law & Malus/Snell guards */
+    {
+        double ans = 0.0;
+        static const double cg[MAX_VARS] = { 100.0, 2.0, 300.0, 200.0, 0.0, 600.0 };
+        check_err("comb_gas_V2_ok", formula_solve(21, cg, 4, &ans), SOLVE_OK);
+        format_double(ans, g_buf, sizeof(g_buf));
+        if (strcmp(g_buf, "2") != 0) {
+            printf("FAIL [comb_gas_V2]: got '%s', expected '2'\n", g_buf);
+            failures++;
+        }
+        static const double cg_t0[MAX_VARS] = { 100.0, 2.0, 0.0, 200.0, 0.0, 600.0 };
+        check_err("comb_gas_T1_0", formula_solve(21, cg_t0, 4, &ans), SOLVE_ERR_DIV0);
+
+        static const double mal_hi[MAX_VARS] = { 100.0, 150.0, 0.0, 0.0, 0.0, 0.0 };
+        static const double mal_neg[MAX_VARS] = { 100.0, -5.0, 0.0, 0.0, 0.0, 0.0 };
+        check_err("malus_gt1", formula_solve(23, mal_hi, 2, &ans), SOLVE_ERR_MALUS);
+        check_err("malus_neg", formula_solve(23, mal_neg, 2, &ans), SOLVE_ERR_MALUS);
+
+        static const double sn_tir[MAX_VARS] = { 1.5, 60.0, 1.0, 0.0, 0.0, 0.0 };
+        check_err("snell_tir", formula_solve(24, sn_tir, 3, &ans), SOLVE_ERR_TIR);
+    }
 
     /* 3. Error guards: division by zero & negative sqrt */
     {

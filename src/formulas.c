@@ -29,11 +29,11 @@ const formula_t FORMULAS[FORMULA_COUNT] = {
         }
     },
     {
-        3, "ف1", "قوة الطفو", "Fb = W_air - W_water", "Fb=Wa-Ww", 3,
+        3, "ف1", "قوة الطفو", "Fb = Fg - Fapp", "Fb=Fg-Fapp", 3,
         {
-            { "قوة الطفو", "Fb", "N" },
-            { "الوزن في الهواء", "Wa", "N" },
-            { "الوزن في الماء", "Ww", "N" },
+            { "الطفو", "Fb", "N" },
+            { "بالهواء", "Fg", "N" },
+            { "بالماء", "Fapp", "N" },
         }
     },
     {
@@ -171,6 +171,43 @@ const formula_t FORMULAS[FORMULA_COUNT] = {
             { "السعة الكهربائية", "C", "F" },
             { "الشحنة", "q", "C" },
             { "فرق الجهد", "V", "V" },
+        }
+    },
+    {
+        21, "ف1", "القانون العام للغازات", "P1*V1/T1 = P2*V2/T2", "P1V1/T1=P2V2/T2", 6,
+        {
+            { "ضغط 1", "P1", "kPa" },
+            { "حجم 1", "V1", "L" },
+            { "حرارة 1", "T1", "K" },
+            { "ضغط 2", "P2", "kPa" },
+            { "حجم 2", "V2", "L" },
+            { "حرارة 2", "T2", "K" },
+        }
+    },
+    {
+        22, "ف1", "قانون الغاز المثالي", "P * V = n * R * T  (R=8.314)", "PV=nRT", 4,
+        {
+            { "الضغط", "P", "kPa" },
+            { "الحجم", "V", "L" },
+            { "المولات", "n", "mol" },
+            { "الحرارة", "T", "K" },
+        }
+    },
+    {
+        23, "ف4", "قانون مالوس للاستقطاب", "I2 = I1 * cos^2(theta)", "I2=I1cos^2(th)", 3,
+        {
+            { "الشدة الأولى", "I1", "I" },
+            { "الشدة الثانية", "I2", "I" },
+            { "الزاوية", "th", "deg" },
+        }
+    },
+    {
+        24, "ف6", "قانون سنل للانكسار", "n1 * sin(th1) = n2 * sin(th2)", "n1sin1=n2sin2", 4,
+        {
+            { "معامل 1", "n1", "-" },
+            { "زاوية السقوط", "th1", "deg" },
+            { "معامل 2", "n2", "-" },
+            { "زاوية الانكسار", "th2", "deg" },
         }
     },
 };
@@ -335,6 +372,69 @@ int formula_solve(int fid, const double v[MAX_VARS], int u, double *out)
         if (u == 0) return (v[2] == 0.0) ? SOLVE_ERR_DIV0 : finish(v[1] / v[2], out);
         if (u == 1) return finish(v[0] * v[2], out);
         return (v[0] == 0.0) ? SOLVE_ERR_DIV0 : finish(v[1] / v[0], out);
+
+    case 21: /* P1 * V1 / T1 = P2 * V2 / T2 (v: P1, V1, T1, P2, V2, T2) */
+        if (u != 2 && v[2] == 0.0) return SOLVE_ERR_DIV0;
+        if (u != 5 && v[5] == 0.0) return SOLVE_ERR_DIV0;
+        if (u == 0) return (v[1] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[3] * v[4] * v[2]) / (v[5] * v[1]), out);
+        if (u == 1) return (v[0] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[3] * v[4] * v[2]) / (v[5] * v[0]), out);
+        if (u == 2) return (v[3] == 0.0 || v[4] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[1] * v[5]) / (v[3] * v[4]), out);
+        if (u == 3) return (v[4] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[1] * v[5]) / (v[2] * v[4]), out);
+        if (u == 4) return (v[3] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[1] * v[5]) / (v[2] * v[3]), out);
+        return (v[0] == 0.0 || v[1] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[3] * v[4] * v[2]) / (v[0] * v[1]), out);
+
+    case 22: /* P * V = n * R * T (R = 8.314 kPa*L/(mol*K)) */
+        if (u == 0) return (v[1] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[2] * PHYS_R * v[3]) / v[1], out);
+        if (u == 1) return (v[0] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[2] * PHYS_R * v[3]) / v[0], out);
+        if (u == 2) return (v[3] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[1]) / (PHYS_R * v[3]), out);
+        return (v[2] == 0.0) ? SOLVE_ERR_DIV0 : finish((v[0] * v[1]) / (v[2] * PHYS_R), out);
+
+    case 23: /* Malus: I2 = I1 * cos^2(theta) with theta in degrees */
+        if (u == 0) {
+            double c = cos(v[2] * PHYS_PI / 180.0);
+            double c2 = c * c;
+            return (c2 < 1e-12) ? SOLVE_ERR_DIV0 : finish(v[1] / c2, out);
+        }
+        if (u == 1) {
+            double c = cos(v[2] * PHYS_PI / 180.0);
+            return finish(v[0] * c * c, out);
+        }
+        {
+            if (v[0] == 0.0) return SOLVE_ERR_DIV0;
+            double ratio = v[1] / v[0];
+            if (ratio < -1e-12 || ratio > 1.0 + 1e-12) return SOLVE_ERR_MALUS;
+            if (ratio < 0.0) ratio = 0.0;
+            if (ratio > 1.0) ratio = 1.0;
+            return finish(acos(sqrt(ratio)) * 180.0 / PHYS_PI, out);
+        }
+
+    case 24: /* Snell: n1 * sin(th1) = n2 * sin(th2) with angles in degrees */
+        if (u == 0) {
+            double s1 = sin(v[1] * PHYS_PI / 180.0);
+            if (fabs(s1) < 1e-12) return SOLVE_ERR_DIV0;
+            return finish((v[2] * sin(v[3] * PHYS_PI / 180.0)) / s1, out);
+        }
+        if (u == 1) {
+            if (v[0] == 0.0) return SOLVE_ERR_DIV0;
+            double s = (v[2] * sin(v[3] * PHYS_PI / 180.0)) / v[0];
+            if (fabs(s) > 1.0 + 1e-12) return SOLVE_ERR_TIR;
+            if (s < -1.0) s = -1.0;
+            if (s > 1.0) s = 1.0;
+            return finish(asin(s) * 180.0 / PHYS_PI, out);
+        }
+        if (u == 2) {
+            double s2 = sin(v[3] * PHYS_PI / 180.0);
+            if (fabs(s2) < 1e-12) return SOLVE_ERR_DIV0;
+            return finish((v[0] * sin(v[1] * PHYS_PI / 180.0)) / s2, out);
+        }
+        {
+            if (v[2] == 0.0) return SOLVE_ERR_DIV0;
+            double s = (v[0] * sin(v[1] * PHYS_PI / 180.0)) / v[2];
+            if (fabs(s) > 1.0 + 1e-12) return SOLVE_ERR_TIR;
+            if (s < -1.0) s = -1.0;
+            if (s > 1.0) s = 1.0;
+            return finish(asin(s) * 180.0 / PHYS_PI, out);
+        }
 
     default:
         return SOLVE_ERR_ID;
