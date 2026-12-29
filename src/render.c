@@ -117,7 +117,7 @@ void r_draw_header(const char *ar_title_utf8, const char *left_ascii)
     if (ar_title_utf8 && ar_title_utf8[0]) {
         r_draw_text_box(left_w, SCREEN_W - 8, 2,
                         ar_title_utf8, strlen(ar_title_utf8),
-                        COL_TEXT, 0, TOP_BAR_H - 1, 2);
+                        COL_TEXT, 0, TOP_BAR_H - 1, app_is_arabic() ? 2 : 1);
     }
 }
 

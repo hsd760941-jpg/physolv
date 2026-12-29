@@ -38,6 +38,58 @@ static const int MENU_ORDER[FORMULA_COUNT] = {
     18, 26, 19, 20
 };
 
+/* English lookup tables keeping formulas.h/.c and unit tests untouched */
+typedef struct {
+    const char *chapter_en;
+    const char *name_en;
+    const char *vars_en[MAX_VARS];
+} formula_en_t;
+
+static const formula_en_t FORMULAS_EN[FORMULA_COUNT] = {
+    { "Ch1", "Pressure",         { "Pressure", "Force",    "Area",     "",        "",   ""   } },
+    { "Ch1", "Boyle's Law",      { "Press. 1", "Vol. 1",   "Press. 2", "Vol. 2",  "",   ""   } },
+    { "Ch1", "Pascal's Law",     { "Force 1",  "Area 1",   "Force 2",  "Area 2",  "",   ""   } },
+    { "Ch1", "Buoyant Force",    { "Buoyancy", "Wt. Air",  "Wt. Water","",        "",   ""   } },
+    { "Ch2", "Hooke's Law",      { "Force",    "Spring k", "Stretch",  "",        "",   ""   } },
+    { "Ch2", "Wave Period",      { "Period",   "Wavelen.", "Speed",    "",        "",   ""   } },
+    { "Ch3", "Echo Distance",    { "Distance", "Sound v",  "Total t",  "",        "",   ""   } },
+    { "Ch3", "Wave Speed",       { "Speed",    "Wavelen.", "Freq.",    "",        "",   ""   } },
+    { "Ch3", "Doppler (Appr.)",  { "Obs. f",   "Src. f",   "Sound v",  "Src. v",  "",   ""   } },
+    { "Ch3", "Open Resonance",   { "Res. f",   "Harmonic", "Fund. f",  "",        "",   ""   } },
+    { "Ch4", "Illuminance",      { "Illum.",   "Flux P",   "Dist. r",  "",        "",   ""   } },
+    { "Ch5", "Mirror Focal",     { "Focal f",  "Radius r", "",         "",        "",   ""   } },
+    { "Ch5-6", "Mirror/Lens",    { "Focal f",  "Obj. do",  "Img. di",  "",        "",   ""   } },
+    { "Ch6", "Magnification",    { "Img. hi",  "Obj. ho",  "Img. di",  "Obj. do", "",   ""   } },
+    { "Ch6", "Refract. Index",   { "Index n",  "Light v",  "",         "",        "",   ""   } },
+    { "Ch7", "Young's Slits",    { "Wavelen.", "Fringe x", "Slit d",   "Screen L","",   ""   } },
+    { "Ch8", "Charge Quant.",    { "Charge q", "Electrons","",         "",        "",   ""   } },
+    { "Ch8", "Coulomb's Law",    { "Force F",  "Charge 1", "Charge 2", "Dist. r", "",   ""   } },
+    { "Ch9", "Electric Field",   { "Field E",  "Force F",  "Charge q", "",        "",   ""   } },
+    { "Ch9", "Work & Voltage",   { "Work W",   "Charge q", "Voltage",  "",        "",   ""   } },
+    { "Ch9", "Capacitance",      { "Cap. C",   "Charge q", "Voltage",  "",        "",   ""   } },
+    { "Ch1", "Combined Gas",     { "P1",       "V1",       "T1",       "P2",      "V2", "T2" } },
+    { "Ch1", "Ideal Gas Law",    { "Pressure", "Volume",   "Moles n",  "Temp. T", "",   ""   } },
+    { "Ch4", "Malus's Law",      { "Int. I1",  "Int. I2",  "Angle",    "",        "",   ""   } },
+    { "Ch6", "Snell's Law",      { "Index n1", "Inc. th1", "Index n2", "Ref. th2","",   ""   } },
+    { "Ch2", "Pendulum Period",  { "Period",   "Length",   "Gravity",  "",        "",   ""   } },
+    { "Ch9", "Point Charge E",   { "Field E",  "Charge q", "Dist. r",  "",        "",   ""   } },
+};
+
+static const char *f_chap(const formula_t *f)
+{
+    return app_is_arabic() ? f->chapter_ar : FORMULAS_EN[f->id].chapter_en;
+}
+
+static const char *f_name(const formula_t *f)
+{
+    return app_is_arabic() ? f->name_ar : FORMULAS_EN[f->id].name_en;
+}
+
+static const char *f_var(const formula_t *f, int idx)
+{
+    return app_is_arabic() ? f->vars[idx].ar_label : FORMULAS_EN[f->id].vars_en[idx];
+}
+
 /* All mutable state & scratch buffers live in static BSS (SH-4A < 512 B stack rule). */
 static solver_t g_solver;
 static double   g_vals[MAX_VARS];
@@ -141,7 +193,8 @@ static int unit_popup_run(char *field_buf)
     double cur_val = 0.0;
     if (!parse_double(field_buf, &cur_val)) {
         g_solver.state = RES_ERR;
-        set_cstr(g_solver.res_msg, sizeof(g_solver.res_msg), "أدخل رقماً في الحقل أولاً للتحويل");
+        set_cstr(g_solver.res_msg, sizeof(g_solver.res_msg),
+                 app_is_arabic() ? "أدخل رقماً في الحقل أولاً للتحويل" : "Enter a number first to convert");
         return 0;
     }
 
@@ -174,9 +227,9 @@ static int unit_popup_run(char *field_buf)
         cat_cstr(g_uc_line, sizeof(g_uc_line), g_uc_out);
         r_draw_ascii(px0 + 8, py0 + 4, g_uc_line, COL_RES_TEXT);
 
-        const char *ptitle = "محوّل الوحدات";
+        const char *ptitle = app_is_arabic() ? "محوّل الوحدات" : "Unit Converter";
         r_draw_text_box(px0 + 190, px1 - 8, py0 + 3,
-                        ptitle, strlen(ptitle), COL_TEXT, py0, py0 + 23, 2);
+                        ptitle, strlen(ptitle), COL_TEXT, py0, py0 + 23, app_is_arabic() ? 2 : 1);
 
         /* Scrollable 9-row viewport over all UNIT_CONV_COUNT conversions */
         for (int r = 0; r < vis; r++) {
@@ -208,8 +261,10 @@ static int unit_popup_run(char *field_buf)
         r_draw_fkeybar("", "", "", "", "Cancel", "Apply");
         dupdate();
 
-        key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, NULL);
-        if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
+        key_event_t ev;
+        int grc = app_getkey(&ev);
+        if (grc < 0) return 0;
+        if (grc == 0) continue;
 
         if (ev.key == KEY_EXIT || ev.key == KEY_F5) {
             return 0;
@@ -259,7 +314,7 @@ static void unit_standalone_run(void)
         if (top > max_top) top = max_top;
 
         r_clear();
-        r_draw_header("محوّل الوحدات الفوري", "UNITS");
+        r_draw_header(app_is_arabic() ? "محوّل الوحدات الفوري" : "Unit Converter", "UNITS");
 
         /* Input bar */
         r_draw_box(8, 26, 232, 47, COL_INPUT_ACT, COL_INPUT_FOCUS);
@@ -269,9 +324,9 @@ static void unit_standalone_run(void)
             int cx = r_draw_ascii(14, 29, g_uc_in, COL_TEXT);
             if (cx < 224) drect(cx + 1, 30, cx + 2, 43, COL_CYAN);
         }
-        const char *in_lbl = "القيمة المدخلة";
+        const char *in_lbl = app_is_arabic() ? "القيمة المدخلة" : "Input Value";
         r_draw_text_box(240, SCREEN_W - 8, 29,
-                        in_lbl, strlen(in_lbl), COL_TEXT, 24, 49, 2);
+                        in_lbl, strlen(in_lbl), COL_TEXT, 24, 49, app_is_arabic() ? 2 : 1);
 
         /* Scrollable list of the 9 conversions */
         const int list_top = 51;
@@ -313,16 +368,20 @@ static void unit_standalone_run(void)
             r_draw_ascii(lx, 174, g_uc_line, COL_RES_TEXT);
         } else {
             r_draw_box(8, 163, SCREEN_W - 8, 201, COL_BG_BAR, COL_BORDER);
-            const char *hint = "أدخل رقماً للتحويل الفوري — 1..9 لاختيار التحويل";
+            const char *hint = app_is_arabic()
+                ? "أدخل رقماً للتحويل الفوري — 1..9 لاختيار التحويل"
+                : "Type value to convert - Up/Down to select";
             r_draw_text_box(14, SCREEN_W - 14, 174,
-                            hint, strlen(hint), COL_TEXT_DIM, 163, 201, 2);
+                            hint, strlen(hint), COL_TEXT_DIM, 163, 201, app_is_arabic() ? 2 : 1);
         }
 
         r_draw_fkeybar("Clr", "(-)", "E", "", "Back", "Copy");
         dupdate();
 
-        key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, NULL);
-        if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
+        key_event_t ev;
+        int grc = app_getkey(&ev);
+        if (grc < 0) return;
+        if (grc == 0) continue;
 
         size_t len = strlen(g_uc_in);
         switch (ev.key) {
@@ -398,11 +457,16 @@ static void solver_compute(solver_t *s, const formula_t *f)
         unknown = (s->inputs[0][0] == '\0') ? 0 : 1;
     } else if (empty == 0) {
         s->state = RES_ERR;
-        set_cstr(s->res_msg, sizeof(s->res_msg), "اترك متغيراً واحداً فارغاً (?) للحساب");
+        set_cstr(s->res_msg, sizeof(s->res_msg),
+                 app_is_arabic() ? "اترك متغيراً واحداً فارغاً (?) للحساب" : "Leave one field blank (?) to solve");
         return;
     } else if (empty > 1) {
         s->state = RES_ERR;
-        snprintf(s->res_msg, sizeof(s->res_msg), "أدخل %d قيم واترك مجهولاً واحداً فقط", f->var_count - 1);
+        if (app_is_arabic()) {
+            snprintf(s->res_msg, sizeof(s->res_msg), "أدخل %d قيم واترك مجهولاً واحداً فقط", f->var_count - 1);
+        } else {
+            snprintf(s->res_msg, sizeof(s->res_msg), "Enter %d values, leave 1 blank", f->var_count - 1);
+        }
         return;
     }
 
@@ -416,7 +480,11 @@ static void solver_compute(solver_t *s, const formula_t *f)
         if (!parse_double(s->inputs[i], &g_vals[i])) {
             s->state = RES_ERR;
             s->focus = i;
-            snprintf(s->res_msg, sizeof(s->res_msg), "قيمة غير صالحة للمتغير %s", f->vars[i].sym);
+            if (app_is_arabic()) {
+                snprintf(s->res_msg, sizeof(s->res_msg), "قيمة غير صالحة للمتغير %s", f->vars[i].sym);
+            } else {
+                snprintf(s->res_msg, sizeof(s->res_msg), "Invalid number for %s", f->vars[i].sym);
+            }
             return;
         }
     }
@@ -425,27 +493,32 @@ static void solver_compute(solver_t *s, const formula_t *f)
     int rc = formula_solve(f->id, g_vals, unknown, &ans);
     if (rc == SOLVE_ERR_DIV0) {
         s->state = RES_ERR;
-        set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: القسمة على صفر");
+        set_cstr(s->res_msg, sizeof(s->res_msg),
+                 app_is_arabic() ? "خطأ رياضي: القسمة على صفر" : "Math error: division by zero");
         return;
     }
     if (rc == SOLVE_ERR_DOM) {
         s->state = RES_ERR;
-        set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: جذر لعدد سالب");
+        set_cstr(s->res_msg, sizeof(s->res_msg),
+                 app_is_arabic() ? "خطأ رياضي: جذر لعدد سالب" : "Math error: negative sqrt");
         return;
     }
     if (rc == SOLVE_ERR_TIR) {
         s->state = RES_ERR;
-        set_cstr(s->res_msg, sizeof(s->res_msg), "انعكاس كلي داخلي!");
+        set_cstr(s->res_msg, sizeof(s->res_msg),
+                 app_is_arabic() ? "انعكاس كلي داخلي!" : "Total internal reflection!");
         return;
     }
     if (rc == SOLVE_ERR_MALUS) {
         s->state = RES_ERR;
-        set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي: 0 <= I2/I1 <= 1");
+        set_cstr(s->res_msg, sizeof(s->res_msg),
+                 app_is_arabic() ? "خطأ رياضي: 0 <= I2/I1 <= 1" : "Error: 0 <= I2/I1 <= 1");
         return;
     }
     if (rc != SOLVE_OK) {
         s->state = RES_ERR;
-        set_cstr(s->res_msg, sizeof(s->res_msg), "خطأ رياضي");
+        set_cstr(s->res_msg, sizeof(s->res_msg),
+                 app_is_arabic() ? "خطأ رياضي" : "Math error");
         return;
     }
 
@@ -458,7 +531,8 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
 {
     r_clear();
 
-    snprintf(g_hdr_ar, sizeof(g_hdr_ar), "[%s] %s", f->chapter_ar, f->name_ar);
+    int dir = app_is_arabic() ? 2 : 1;
+    snprintf(g_hdr_ar, sizeof(g_hdr_ar), "[%s] %s", f_chap(f), f_name(f));
     snprintf(g_hdr_num, sizeof(g_hdr_num), "#%d/%d", menu_pos + 1, FORMULA_COUNT);
     r_draw_header(g_hdr_ar, g_hdr_num);
 
@@ -500,13 +574,19 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
                 }
             }
             r_draw_ascii(x1 - 44, y + 3, vs->sym, active ? COL_GOLD : COL_CYAN);
-            r_draw_text_box(x1 - 24, x1 - 2, y + 2,
-                            (row == 0) ? "ض" : ((row == 1) ? "ح" : "ك"),
-                            2, active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, 2);
+            if (app_is_arabic()) {
+                r_draw_text_box(x1 - 24, x1 - 2, y + 2,
+                                (row == 0) ? "ض" : ((row == 1) ? "ح" : "ك"),
+                                2, active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, 2);
+            } else {
+                r_draw_ascii(x1 - 20, y + 3,
+                             (row == 0) ? "P" : ((row == 1) ? "V" : "T"),
+                             active ? COL_TEXT : COL_TEXT_DIM);
+            }
         }
-        const char *tnote = "T بالكلفن = C + 273";
+        const char *tnote = app_is_arabic() ? "T بالكلفن = C + 273" : "T in Kelvin = C + 273";
         r_draw_text_box(12, SCREEN_W - 12, 130, tnote, strlen(tnote),
-                        COL_GOLD, 128, 150, 2);
+                        COL_GOLD, 128, 150, dir);
     } else {
         int y = VAR_START_Y;
         for (int i = 0; i < f->var_count; i++) {
@@ -516,7 +596,7 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
             int is_solved = (s->state == RES_OK && s->solved_var == i);
 
             if (active) {
-                drect(4, y, SCREEN_W - 5, y + VAR_ROW_H - 3, C_RGB(4, 7, 13));
+                drect(4, y, SCREEN_W - 5, y + VAR_ROW_H - 3, COL_ROW_ACT);
             }
 
             /* Unit on left */
@@ -545,10 +625,11 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
             /* Symbol badge */
             r_draw_ascii(212, y + 3, vs->sym, active ? COL_GOLD : COL_CYAN);
 
-            /* Arabic variable label (right-aligned) */
+            /* Variable label (EN or AR) */
+            const char *vlbl = f_var(f, i);
             r_draw_text_box(246, SCREEN_W - 8, y + 2,
-                            vs->ar_label, strlen(vs->ar_label),
-                            active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, 2);
+                            vlbl, strlen(vlbl),
+                            active ? COL_TEXT : COL_TEXT_DIM, 0, SCREEN_H, dir);
 
             y += VAR_ROW_H;
         }
@@ -559,9 +640,13 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
         const var_spec_t *sv = &f->vars[s->solved_var];
         r_draw_box(8, RES_TOP, SCREEN_W - 8, RES_BOTTOM, COL_RES_BG, COL_RES_BORDER);
 
-        snprintf(g_top_ar, sizeof(g_top_ar), "النتيجة: %s", sv->ar_label);
+        if (app_is_arabic()) {
+            snprintf(g_top_ar, sizeof(g_top_ar), "النتيجة: %s", f_var(f, s->solved_var));
+        } else {
+            snprintf(g_top_ar, sizeof(g_top_ar), "Result: %s", f_var(f, s->solved_var));
+        }
         r_draw_text_box(16, SCREEN_W - 16, RES_TOP + 5,
-                        g_top_ar, strlen(g_top_ar), COL_RES_TEXT, RES_TOP, RES_BOTTOM, 2);
+                        g_top_ar, strlen(g_top_ar), COL_RES_TEXT, RES_TOP, RES_BOTTOM, dir);
 
         set_cstr(g_ans_line, sizeof(g_ans_line), sv->sym);
         cat_cstr(g_ans_line, sizeof(g_ans_line), " = ");
@@ -576,13 +661,15 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
         r_draw_box(8, RES_TOP, SCREEN_W - 8, RES_BOTTOM, COL_ERR_BG, COL_ERR_BORDER);
         r_draw_text_box(16, SCREEN_W - 16, RES_TOP + 16,
                         s->res_msg, strlen(s->res_msg),
-                        COL_ERR_TEXT, RES_TOP, RES_BOTTOM, 2);
+                        COL_ERR_TEXT, RES_TOP, RES_BOTTOM, dir);
     } else {
         r_draw_box(8, RES_TOP, SCREEN_W - 8, RES_BOTTOM, COL_BG_BAR, COL_BORDER);
-        const char *hint1 = "اترك متغيراً واحداً (?) كمجهول ثم اضغط F6 أو EXE";
+        const char *hint1 = app_is_arabic()
+            ? "اترك متغيراً واحداً (?) كمجهول ثم اضغط F6 أو EXE"
+            : "Leave 1 field (?) blank, then press F6 or EXE";
         const char *hint2 = "F5: Units   F3: E   F2: -   F1: Clr";
         r_draw_text_box(14, SCREEN_W - 14, RES_TOP + 7,
-                        hint1, strlen(hint1), COL_TEXT_DIM, RES_TOP, RES_BOTTOM, 2);
+                        hint1, strlen(hint1), COL_TEXT_DIM, RES_TOP, RES_BOTTOM, dir);
         int hw = r_measure_ascii(hint2);
         r_draw_ascii((SCREEN_W - hw) / 2, RES_TOP + 28, hint2, COL_CYAN);
     }
@@ -599,8 +686,10 @@ static void solver_run(const formula_t *f, int menu_pos)
     for (;;) {
         solver_draw(&g_solver, f, menu_pos);
 
-        key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, NULL);
-        if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
+        key_event_t ev;
+        int grc = app_getkey(&ev);
+        if (grc < 0) return;
+        if (grc == 0) continue;
 
         char *cur = g_solver.inputs[g_solver.focus];
         size_t len = strlen(cur);
@@ -614,6 +703,7 @@ static void solver_run(const formula_t *f, int menu_pos)
             if (unit_popup_run(cur)) {
                 g_solver.state = RES_NONE;
             }
+            if (app_reset_requested()) return;
             break;
 
         case KEY_UP:
@@ -702,8 +792,9 @@ static void menu_draw(int sel, int top)
 {
     r_clear();
 
+    int dir = app_is_arabic() ? 2 : 1;
     snprintf(g_hdr_num, sizeof(g_hdr_num), "%d/%d", sel + 1, FORMULA_COUNT);
-    r_draw_header("قوانين فيزياء 3-1", g_hdr_num);
+    r_draw_header(app_is_arabic() ? "قوانين فيزياء 3-1" : "Physics 3-1 Formulas", g_hdr_num);
 
     for (int r = 0; r < MENU_ROWS_VIS; r++) {
         int idx = top + r;
@@ -720,12 +811,12 @@ static void menu_draw(int sel, int top)
         /* Compact LTR equation preview on the left */
         r_draw_ascii(6, y + 1, f->short_eq, is_sel ? COL_RES_TEXT : COL_TEXT_DIM);
 
-        /* Right-aligned Arabic "[فX] name" */
-        snprintf(g_label, sizeof(g_label), "[%s] %s", f->chapter_ar, f->name_ar);
+        /* Formula chapter & name (EN or AR) */
+        snprintf(g_label, sizeof(g_label), "[%s] %s", f_chap(f), f_name(f));
         int eq_w = r_measure_ascii(f->short_eq);
         r_draw_text_box(12 + eq_w, SCREEN_W - 14, y + 1,
                         g_label, strlen(g_label),
-                        is_sel ? COL_RES_TEXT : COL_TEXT, MENU_TOP, MENU_BOTTOM, 2);
+                        is_sel ? COL_RES_TEXT : COL_TEXT, MENU_TOP, MENU_BOTTOM, dir);
     }
 
     int max_top = FORMULA_COUNT - MENU_ROWS_VIS;
@@ -739,44 +830,50 @@ static void menu_draw(int sel, int top)
 
 int main(void)
 {
-    if (!calc_launcher_run()) return 0;
-
-    int sel = 0;
-    int top = 0;
-    int max_top = FORMULA_COUNT - MENU_ROWS_VIS;
-    if (max_top < 0) max_top = 0;
-
     for (;;) {
-        if (sel < top) top = sel;
-        if (sel >= top + MENU_ROWS_VIS) top = sel - MENU_ROWS_VIS + 1;
-        if (top < 0) top = 0;
-        if (top > max_top) top = max_top;
+        if (!calc_launcher_run()) return 0;
+        app_clear_reset();
 
-        menu_draw(sel, top);
+        int sel = 0;
+        int top = 0;
+        int max_top = FORMULA_COUNT - MENU_ROWS_VIS;
+        if (max_top < 0) max_top = 0;
 
-        key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, NULL);
-        if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
+        for (;;) {
+            if (sel < top) top = sel;
+            if (sel >= top + MENU_ROWS_VIS) top = sel - MENU_ROWS_VIS + 1;
+            if (top < 0) top = 0;
+            if (top > max_top) top = max_top;
 
-        if (ev.key == KEY_EXIT) {
-            break;
-        } else if (ev.key == KEY_UP) {
-            if (sel > 0) sel--;
-        } else if (ev.key == KEY_DOWN) {
-            if (sel < FORMULA_COUNT - 1) sel++;
-        } else if (ev.key == KEY_F1) {
-            sel -= MENU_ROWS_VIS;
-            if (sel < 0) sel = 0;
-        } else if (ev.key == KEY_F2) {
-            phys_cards_run();
-        } else if (ev.key == KEY_F3) {
-            sel += MENU_ROWS_VIS;
-            if (sel >= FORMULA_COUNT) sel = FORMULA_COUNT - 1;
-        } else if (ev.key == KEY_F5) {
-            unit_standalone_run();
-        } else if (ev.key == KEY_EXE || ev.key == KEY_F6) {
-            solver_run(&FORMULAS[MENU_ORDER[sel]], sel);
+            menu_draw(sel, top);
+
+            key_event_t ev;
+            int grc = app_getkey(&ev);
+            if (grc < 0) break;
+            if (grc == 0) continue;
+
+            if (ev.key == KEY_EXIT) {
+                break;
+            } else if (ev.key == KEY_UP) {
+                if (sel > 0) sel--;
+            } else if (ev.key == KEY_DOWN) {
+                if (sel < FORMULA_COUNT - 1) sel++;
+            } else if (ev.key == KEY_F1) {
+                sel -= MENU_ROWS_VIS;
+                if (sel < 0) sel = 0;
+            } else if (ev.key == KEY_F2) {
+                phys_cards_run();
+                if (app_reset_requested()) break;
+            } else if (ev.key == KEY_F3) {
+                sel += MENU_ROWS_VIS;
+                if (sel >= FORMULA_COUNT) sel = FORMULA_COUNT - 1;
+            } else if (ev.key == KEY_F5) {
+                unit_standalone_run();
+                if (app_reset_requested()) break;
+            } else if (ev.key == KEY_EXE || ev.key == KEY_F6) {
+                solver_run(&FORMULAS[MENU_ORDER[sel]], sel);
+                if (app_reset_requested()) break;
+            }
         }
     }
-
-    return 0;
 }

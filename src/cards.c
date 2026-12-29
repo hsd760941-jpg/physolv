@@ -1,4 +1,5 @@
 #include "cards.h"
+#include "calc_launcher.h"
 #include "config.h"
 #include <gint/display.h>
 #include <gint/keyboard.h>
@@ -34,8 +35,10 @@ void phys_cards_run(void)
         dimage(6, 4, phys_card_img(idx));
         dupdate();
 
-        key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, NULL);
-        if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
+        key_event_t ev;
+        int rc = app_getkey(&ev);
+        if (rc < 0) return;
+        if (rc == 0) continue;
 
         if (ev.key == KEY_EXIT || ev.key == KEY_F5) {
             return;

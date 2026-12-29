@@ -1,20 +1,21 @@
 #include "calc_launcher.h"
 #include <gint/display.h>
+#include <gint/gint.h>
 #include <gint/keyboard.h>
 #include <gint/keycodes.h>
 #include <gint/timer.h>
+#include <stdbool.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <string.h>
 
 /* =========================================================================
- * Casio ClassWiz Monochrome LCD Palette (exact RGB565 constants requested)
+ * Casio fx-991ES PLUS Monochrome Dot-Matrix LCD Palette
  * ========================================================================= */
-#define CL_COL_BG       ((uint16_t)0xDF1B)  /* Soft greenish-gray #DCE2DC */
-#define CL_COL_FG       ((uint16_t)0x10A2)  /* Deep charcoal/LCD  #111611 */
-#define CL_COL_GRID     ((uint16_t)0x8CA1)  /* Muted gray grid    #8A948A */
+#define CL_COL_BG       ((uint16_t)0xDF3C)  /* Pale cool gray-green #DCE4E0 */
+#define CL_COL_FG       ((uint16_t)0x10A2)  /* Crisp dot-matrix black #111611 */
 
-/* 384x216 centered inside 396x224 fx-CG50 native VRAM */
+/* 384x216 active area centered inside 396x224 fx-CG50 native VRAM */
 #define CL_LCD_X0       6
 #define CL_LCD_Y0       4
 #define CL_LCD_W        384
@@ -22,90 +23,112 @@
 #define CL_LCD_X1       (CL_LCD_X0 + CL_LCD_W - 1)
 #define CL_LCD_Y1       (CL_LCD_Y0 + CL_LCD_H - 1)
 
-#define CL_TOP_BAR_H    18
-#define CL_BODY_TOP     (CL_LCD_Y0 + CL_TOP_BAR_H)
-#define CL_HIST_ROWS    4
-#define CL_PAIR_H       40
 #define CL_INPUT_LEN    42
 #define CL_RES_LEN      28
 #define CL_MAX_DEPTH    8
+#define CL_MAX_VIS_BIG  11
+
+/* Exclude GETKEY_POWEROFF and GETKEY_MENU so we intercept them cleanly. */
+#define APP_GETKEY_OPTS (GETKEY_MOD_SHIFT | GETKEY_MOD_ALPHA | GETKEY_BACKLIGHT | GETKEY_REP_ARROWS)
 
 /* =========================================================================
- * Crisp 8x12 bold monospace bitmap font (zero external font dependencies)
+ * 5x7 Dot-Matrix Font Table (bits 4..0 per row)
  * ========================================================================= */
 typedef struct {
     char ch;
-    uint8_t rows[12];
-} cl_glyph_t;
+    uint8_t rows[7];
+} cl_dm_glyph_t;
 
-static const cl_glyph_t CL_FONT[] = {
-    { ' ', { 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00 } },
-    { '0', { 0x00,0x3C,0x66,0x66,0x6E,0x76,0x66,0x66,0x66,0x3C,0x00,0x00 } },
-    { '1', { 0x00,0x18,0x38,0x18,0x18,0x18,0x18,0x18,0x18,0x7E,0x00,0x00 } },
-    { '2', { 0x00,0x3C,0x66,0x06,0x0C,0x18,0x30,0x60,0x66,0x7E,0x00,0x00 } },
-    { '3', { 0x00,0x3C,0x66,0x06,0x1C,0x06,0x06,0x06,0x66,0x3C,0x00,0x00 } },
-    { '4', { 0x00,0x0C,0x1C,0x2C,0x4C,0x4C,0x7E,0x0C,0x0C,0x0C,0x00,0x00 } },
-    { '5', { 0x00,0x7E,0x60,0x60,0x7C,0x06,0x06,0x06,0x66,0x3C,0x00,0x00 } },
-    { '6', { 0x00,0x1C,0x30,0x60,0x7C,0x66,0x66,0x66,0x66,0x3C,0x00,0x00 } },
-    { '7', { 0x00,0x7E,0x66,0x06,0x0C,0x18,0x18,0x30,0x30,0x30,0x00,0x00 } },
-    { '8', { 0x00,0x3C,0x66,0x66,0x3C,0x66,0x66,0x66,0x66,0x3C,0x00,0x00 } },
-    { '9', { 0x00,0x3C,0x66,0x66,0x66,0x3E,0x06,0x0C,0x18,0x70,0x00,0x00 } },
-    { '.', { 0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x00,0x18,0x18,0x00,0x00 } },
-    { '+', { 0x00,0x00,0x00,0x18,0x18,0x7E,0x18,0x18,0x00,0x00,0x00,0x00 } },
-    { '-', { 0x00,0x00,0x00,0x00,0x00,0x7E,0x00,0x00,0x00,0x00,0x00,0x00 } },
-    { '*', { 0x00,0x00,0x00,0x66,0x3C,0x18,0x3C,0x66,0x00,0x00,0x00,0x00 } },
-    { '/', { 0x00,0x00,0x00,0x18,0x00,0x7E,0x00,0x18,0x00,0x00,0x00,0x00 } }, /* ÷ */
-    { '(', { 0x00,0x0C,0x18,0x30,0x30,0x30,0x30,0x30,0x18,0x0C,0x00,0x00 } },
-    { ')', { 0x00,0x30,0x18,0x0C,0x0C,0x0C,0x0C,0x0C,0x18,0x30,0x00,0x00 } },
-    { '=', { 0x00,0x00,0x00,0x7E,0x00,0x00,0x7E,0x00,0x00,0x00,0x00,0x00 } },
-    { ':', { 0x00,0x00,0x00,0x18,0x18,0x00,0x00,0x18,0x18,0x00,0x00,0x00 } },
-    { 'A', { 0x00,0x18,0x3C,0x66,0x66,0x7E,0x66,0x66,0x66,0x66,0x00,0x00 } },
-    { 'C', { 0x00,0x3C,0x66,0x60,0x60,0x60,0x60,0x60,0x66,0x3C,0x00,0x00 } },
-    { 'D', { 0x00,0x78,0x6C,0x66,0x66,0x66,0x66,0x66,0x6C,0x78,0x00,0x00 } },
-    { 'E', { 0x00,0x7E,0x60,0x60,0x7C,0x60,0x60,0x60,0x60,0x7E,0x00,0x00 } },
-    { 'I', { 0x00,0x3C,0x18,0x18,0x18,0x18,0x18,0x18,0x18,0x3C,0x00,0x00 } },
-    { 'L', { 0x00,0x60,0x60,0x60,0x60,0x60,0x60,0x60,0x60,0x7E,0x00,0x00 } },
-    { 'M', { 0x00,0x66,0x7E,0x7E,0x66,0x66,0x66,0x66,0x66,0x66,0x00,0x00 } },
-    { 'N', { 0x00,0x66,0x76,0x76,0x6E,0x6E,0x66,0x66,0x66,0x66,0x00,0x00 } },
-    { 'O', { 0x00,0x3C,0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x3C,0x00,0x00 } },
-    { 'R', { 0x00,0x7C,0x66,0x66,0x7C,0x6C,0x66,0x66,0x66,0x66,0x00,0x00 } },
-    { 'S', { 0x00,0x3C,0x66,0x60,0x3C,0x06,0x06,0x06,0x66,0x3C,0x00,0x00 } },
-    { 'W', { 0x00,0x66,0x66,0x66,0x66,0x66,0x7E,0x7E,0x66,0x66,0x00,0x00 } },
-    { 'Z', { 0x00,0x7E,0x06,0x0C,0x18,0x18,0x30,0x60,0x60,0x7E,0x00,0x00 } },
-    { 'a', { 0x00,0x00,0x00,0x3C,0x06,0x3E,0x66,0x66,0x66,0x3E,0x00,0x00 } },
-    { 'h', { 0x00,0x60,0x60,0x7C,0x66,0x66,0x66,0x66,0x66,0x66,0x00,0x00 } },
-    { 'n', { 0x00,0x00,0x00,0x7C,0x66,0x66,0x66,0x66,0x66,0x66,0x00,0x00 } },
-    { 'o', { 0x00,0x00,0x00,0x3C,0x66,0x66,0x66,0x66,0x66,0x3C,0x00,0x00 } },
-    { 'r', { 0x00,0x00,0x00,0x5C,0x66,0x60,0x60,0x60,0x60,0x60,0x00,0x00 } },
-    { 's', { 0x00,0x00,0x00,0x3E,0x60,0x3C,0x06,0x06,0x66,0x3C,0x00,0x00 } },
-    { 't', { 0x00,0x30,0x30,0x7C,0x30,0x30,0x30,0x30,0x36,0x1C,0x00,0x00 } },
-    { 'x', { 0x00,0x00,0x00,0x66,0x3C,0x18,0x18,0x3C,0x66,0x00,0x00,0x00 } },
-    { 'y', { 0x00,0x00,0x00,0x66,0x66,0x66,0x3E,0x06,0x0C,0x78,0x00,0x00 } },
+static const cl_dm_glyph_t CL_DM_FONT[] = {
+    { ' ', { 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00 } },
+    { '0', { 0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E } },
+    { '1', { 0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E } },
+    { '2', { 0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F } },
+    { '3', { 0x1F, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0E } },
+    { '4', { 0x02, 0x06, 0x0A, 0x12, 0x1F, 0x02, 0x02 } },
+    { '5', { 0x1F, 0x10, 0x1E, 0x01, 0x01, 0x11, 0x0E } },
+    { '6', { 0x06, 0x08, 0x10, 0x1E, 0x11, 0x11, 0x0E } },
+    { '7', { 0x1F, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08 } },
+    { '8', { 0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E } },
+    { '9', { 0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C } },
+    { '.', { 0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C } },
+    { '+', { 0x00, 0x04, 0x04, 0x1F, 0x04, 0x04, 0x00 } },
+    { '-', { 0x00, 0x00, 0x00, 0x1F, 0x00, 0x00, 0x00 } },
+    { '*', { 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11, 0x00 } }, /* x */
+    { '/', { 0x00, 0x04, 0x00, 0x1F, 0x00, 0x04, 0x00 } }, /* div */
+    { '(', { 0x02, 0x04, 0x08, 0x08, 0x08, 0x04, 0x02 } },
+    { ')', { 0x08, 0x04, 0x02, 0x02, 0x02, 0x04, 0x08 } },
+    { 'E', { 0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x1F } },
+    { 'A', { 0x0E, 0x11, 0x11, 0x1F, 0x11, 0x11, 0x11 } },
+    { 'n', { 0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11 } },
+    { 's', { 0x00, 0x00, 0x0F, 0x10, 0x0E, 0x01, 0x1E } },
+    { 'M', { 0x11, 0x1B, 0x15, 0x15, 0x11, 0x11, 0x11 } },
+    { 'a', { 0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F } },
+    { 't', { 0x08, 0x08, 0x1C, 0x08, 0x08, 0x09, 0x06 } },
+    { 'h', { 0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11 } },
+    { 'S', { 0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E } },
+    { 'y', { 0x00, 0x00, 0x11, 0x11, 0x0F, 0x01, 0x0E } },
+    { 'x', { 0x00, 0x00, 0x11, 0x0A, 0x04, 0x0A, 0x11 } },
+    { 'R', { 0x1E, 0x11, 0x11, 0x1E, 0x14, 0x12, 0x11 } },
+    { 'O', { 0x0E, 0x11, 0x11, 0x11, 0x11, 0x11, 0x0E } },
+    { 'r', { 0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10 } },
 };
 
-#define CL_GLYPH_COUNT ((int)(sizeof(CL_FONT) / sizeof(CL_FONT[0])))
+#define CL_DM_COUNT ((int)(sizeof(CL_DM_FONT) / sizeof(CL_DM_FONT[0])))
+
+/* Crisp small 6x9 font strictly for top indicators: [D] and Math */
+typedef struct {
+    char ch;
+    uint8_t rows[9];
+} cl_ind_glyph_t;
+
+static const cl_ind_glyph_t CL_IND_FONT[] = {
+    { 'D', { 0x3C, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x22, 0x3C } },
+    { 'M', { 0x22, 0x36, 0x2A, 0x2A, 0x22, 0x22, 0x22, 0x22, 0x22 } },
+    { 'a', { 0x00, 0x00, 0x1C, 0x02, 0x1E, 0x22, 0x22, 0x26, 0x1A } },
+    { 't', { 0x08, 0x08, 0x3C, 0x08, 0x08, 0x08, 0x08, 0x0A, 0x04 } },
+    { 'h', { 0x20, 0x20, 0x2C, 0x32, 0x22, 0x22, 0x22, 0x22, 0x22 } },
+};
+
+#define CL_IND_COUNT ((int)(sizeof(CL_IND_FONT) / sizeof(CL_IND_FONT[0])))
 
 /* =========================================================================
- * Static BSS state (strict SH-4A < 512 B stack rule)
+ * Static BSS State (strict SH-4A < 512 B stack rule)
  * ========================================================================= */
-typedef struct {
-    char expr[CL_INPUT_LEN];
-    char res[CL_RES_LEN];
-    int  has_res;
-} cl_entry_t;
-
-static cl_entry_t g_hist[CL_HIST_ROWS];
-static int        g_hist_count = 0;
-static char       g_input[CL_INPUT_LEN];
-static int        g_input_len = 0;
-static double     g_ans = 0.0;
-static int        g_cursor_on = 1;
+static char   g_expr[CL_INPUT_LEN];
+static int    g_expr_len = 0;
+static char   g_res_disp[CL_RES_LEN];
+static char   g_tmp_res[CL_RES_LEN];
+static int    g_has_eval = 0;
+static double g_ans = 0.0;
+static int    g_cursor_on = 1;
 static volatile int g_cl_timeout = 0;
-static char       g_res_buf[CL_RES_LEN];
+
+/* Global app state flags */
+static int g_app_unlocked = 0;
+static int g_app_reset = 0;
+static int g_app_lang_ar = 0;     /* 0 = EN (default), 1 = AR */
+static int g_app_warm_theme = 0;  /* 0 = standard dark, 1 = warm low-contrast */
+static int g_in_calc_overlay = 0;
+static int g_acon_streak = 0;
 
 /* Parser state in static BSS */
 static const char *g_p = NULL;
 static int         g_p_err = 0;
+
+int app_is_arabic(void)       { return g_app_lang_ar; }
+int app_is_warm_theme(void)   { return g_app_warm_theme; }
+int app_is_unlocked(void)     { return g_app_unlocked; }
+int app_reset_requested(void) { return g_app_reset; }
+void app_clear_reset(void)    { g_app_reset = 0; g_acon_streak = 0; }
+
+void app_wait_key_release(int key)
+{
+    clearevents();
+    while (keydown(key)) {
+        clearevents();
+    }
+}
 
 static void cl_set_str(char *dst, size_t sz, const char *src)
 {
@@ -230,7 +253,6 @@ static void cl_format_double(double val, char *out, size_t out_sz)
     uint32_t scale = 1000000U;
     if (ipart >= 1000000U)     { decimals = 0; scale = 1U;       }
     else if (ipart >= 10000U)  { decimals = 2; scale = 100U;     }
-    else if (ipart >= 1000U)   { decimals = 3; scale = 1000U;    }
     else if (ipart >= 100U)    { decimals = 3; scale = 1000U;    }
     else if (ipart >= 10U)     { decimals = 5; scale = 100000U;  }
     else                       { decimals = 6; scale = 1000000U; }
@@ -360,7 +382,6 @@ static double cl_parse_term(int depth)
                 left *= right;
             }
         } else if (op == '(' || (op == 'A' && g_p[1] == 'n' && g_p[2] == 's')) {
-            /* Implicit multiplication like 2(3) or 2Ans */
             double right = cl_parse_primary(depth);
             if (g_p_err) return 0.0;
             left *= right;
@@ -403,129 +424,135 @@ static int cl_eval_str(const char *s, double *out)
 }
 
 /* =========================================================================
- * Direct VRAM Monochrome ClassWiz LCD Drawing Helpers
+ * Dot-Matrix & Minimal Indicator Rendering (No Grids, Bars, or Dividers)
  * ========================================================================= */
-static const uint8_t *cl_find_glyph(char ch)
+static const uint8_t *cl_find_dm_glyph(char ch)
 {
-    for (int i = 0; i < CL_GLYPH_COUNT; i++) {
-        if (CL_FONT[i].ch == ch) return CL_FONT[i].rows;
+    for (int i = 0; i < CL_DM_COUNT; i++) {
+        if (CL_DM_FONT[i].ch == ch) return CL_DM_FONT[i].rows;
     }
-    return CL_FONT[0].rows;
+    return CL_DM_FONT[0].rows;
 }
 
-static void cl_draw_char(int x, int y, char ch, uint16_t fg)
+static const uint8_t *cl_find_ind_glyph(char ch)
 {
-    const uint8_t *rows = cl_find_glyph(ch);
+    for (int i = 0; i < CL_IND_COUNT; i++) {
+        if (CL_IND_FONT[i].ch == ch) return CL_IND_FONT[i].rows;
+    }
+    return NULL;
+}
+
+static void cl_fill_px_rect(int x0, int y0, int w, int h, uint16_t color)
+{
     uint16_t *vram = gint_vram;
-    for (int ry = 0; ry < 12; ry++) {
-        int py = y + ry;
-        if (py < 0 || py >= DHEIGHT) continue;
+    int x1 = x0 + w;
+    int y1 = y0 + h;
+    if (x0 < 0) x0 = 0;
+    if (y0 < 0) y0 = 0;
+    if (x1 > DWIDTH) x1 = DWIDTH;
+    if (y1 > DHEIGHT) y1 = DHEIGHT;
+    for (int y = y0; y < y1; y++) {
+        uint16_t *row = &vram[y * DWIDTH];
+        for (int x = x0; x < x1; x++) {
+            row[x] = color;
+        }
+    }
+}
+
+static void cl_draw_ind_str(int x, int y, const char *s, uint16_t fg)
+{
+    uint16_t *vram = gint_vram;
+    while (*s) {
+        const uint8_t *rows = cl_find_ind_glyph(*s++);
+        if (rows) {
+            for (int ry = 0; ry < 9; ry++) {
+                int py = y + ry;
+                if (py < 0 || py >= DHEIGHT) continue;
+                uint8_t bits = rows[ry];
+                for (int rx = 0; rx < 6; rx++) {
+                    int px = x + rx;
+                    if (px < 0 || px >= DWIDTH) continue;
+                    if (bits & (uint8_t)(0x20U >> rx)) {
+                        vram[py * DWIDTH + px] = fg;
+                    }
+                }
+            }
+        }
+        x += 7;
+    }
+}
+
+static void cl_draw_dm_char(int x, int y, char ch, int dot, int pitch, uint16_t fg)
+{
+    const uint8_t *rows = cl_find_dm_glyph(ch);
+    for (int ry = 0; ry < 7; ry++) {
         uint8_t bits = rows[ry];
         if (!bits) continue;
-        for (int rx = 0; rx < 8; rx++) {
-            int px = x + rx;
-            if (px < 0 || px >= DWIDTH) continue;
-            if (bits & (uint8_t)(0x80U >> rx)) {
-                vram[py * DWIDTH + px] = fg;
+        int py = y + ry * pitch;
+        for (int rx = 0; rx < 5; rx++) {
+            if (bits & (uint8_t)(0x10U >> rx)) {
+                cl_fill_px_rect(x + rx * pitch, py, dot, dot, fg);
             }
         }
     }
 }
 
-static void cl_draw_str(int x, int y, const char *s, uint16_t fg)
+static void cl_draw_dm_str(int x, int y, const char *s, int dot, int pitch, int adv, uint16_t fg)
 {
-    if (!s) return;
     while (*s) {
-        cl_draw_char(x, y, *s++, fg);
-        x += 9;
+        cl_draw_dm_char(x, y, *s++, dot, pitch, fg);
+        x += adv;
     }
-}
-
-static void cl_draw_str_right(int x_right, int y, const char *s, uint16_t fg)
-{
-    if (!s) return;
-    int len = (int)strlen(s);
-    int x = x_right - len * 9;
-    if (x < CL_LCD_X0 + 6) x = CL_LCD_X0 + 6;
-    cl_draw_str(x, y, s, fg);
-}
-
-static void cl_draw_badge(int x, int y, const char *txt)
-{
-    int len = (int)strlen(txt);
-    int w = len * 9 + 4;
-    drect(x, y, x + w, y + 13, CL_COL_FG);
-    cl_draw_str(x + 2, y + 1, txt, CL_COL_BG);
 }
 
 static void cl_draw_lcd(void)
 {
-    /* Soft greenish-gray ClassWiz LCD fill & crisp outer border (384x216) */
+    /* Pure pale cool gray-green LCD background (#DCE4E0 / 0xDF3C) */
     dclear(CL_COL_BG);
-    drect(CL_LCD_X0, CL_LCD_Y0, CL_LCD_X1, CL_LCD_Y0, CL_COL_FG);
-    drect(CL_LCD_X0, CL_LCD_Y1, CL_LCD_X1, CL_LCD_Y1, CL_COL_FG);
-    drect(CL_LCD_X0, CL_LCD_Y0, CL_LCD_X0, CL_LCD_Y1, CL_COL_FG);
-    drect(CL_LCD_X1, CL_LCD_Y0, CL_LCD_X1, CL_LCD_Y1, CL_COL_FG);
 
-    /* Top ClassWiz indicator bar with inverted badges */
-    drect(CL_LCD_X0 + 1, CL_LCD_Y0 + 1, CL_LCD_X1 - 1, CL_BODY_TOP - 1, CL_COL_BG);
-    cl_draw_badge(CL_LCD_X0 + 5, CL_LCD_Y0 + 2, "D");
-    cl_draw_badge(CL_LCD_X0 + 24, CL_LCD_Y0 + 2, "Math");
-    cl_draw_badge(CL_LCD_X0 + 69, CL_LCD_Y0 + 2, "DEC");
-    drect(CL_LCD_X0, CL_BODY_TOP, CL_LCD_X1, CL_BODY_TOP, CL_COL_FG);
+    /* Minimal top indicators only (no header bar, no divider line) */
+    cl_fill_px_rect(CL_LCD_X0 + 216, CL_LCD_Y0 + 8, 16, 15, CL_COL_FG);
+    cl_draw_ind_str(CL_LCD_X0 + 221, CL_LCD_Y0 + 11, "D", CL_COL_BG);
+    cl_draw_ind_str(CL_LCD_X0 + 286, CL_LCD_Y0 + 9, "Math", CL_COL_FG);
 
-    /* Subtle horizontal & vertical LCD grid lines (#8A948A / 0x8CA1) */
-    for (int i = 0; i < CL_HIST_ROWS; i++) {
-        int gy = CL_BODY_TOP + 1 + (i + 1) * CL_PAIR_H;
-        if (gy < CL_LCD_Y1 - 2) {
-            drect(CL_LCD_X0 + 2, gy, CL_LCD_X1 - 2, gy, CL_COL_GRID);
-        }
+    /* Upper-left expression: window to last CL_MAX_VIS_BIG chars when long */
+    const char *vis_expr = g_expr;
+    int vis_len = g_expr_len;
+    if (vis_len > CL_MAX_VIS_BIG) {
+        vis_expr = g_expr + (vis_len - CL_MAX_VIS_BIG);
+        vis_len = CL_MAX_VIS_BIG;
     }
-    /* Faint vertical column hairlines for authentic ClassWiz matrix feel */
-    for (int gx = CL_LCD_X0 + 64; gx < CL_LCD_X1 - 10; gx += 64) {
-        for (int gy = CL_BODY_TOP + 3; gy < CL_LCD_Y1 - 2; gy += 4) {
-            gint_vram[gy * DWIDTH + gx] = CL_COL_GRID;
-        }
-    }
+    int ex = CL_LCD_X0 + 14;
+    int ey = CL_LCD_Y0 + 38;
+    cl_draw_dm_str(ex, ey, vis_expr, 4, 5, 29, CL_COL_FG);
 
-    /* Render history entries (max 3 above active input line) */
-    int vis_hist = (g_hist_count > 3) ? 3 : g_hist_count;
-    int start_idx = g_hist_count - vis_hist;
-    for (int r = 0; r < vis_hist; r++) {
-        const cl_entry_t *e = &g_hist[start_idx + r];
-        int ry = CL_BODY_TOP + 4 + r * CL_PAIR_H;
-        cl_draw_str(CL_LCD_X0 + 7, ry, e->expr, CL_COL_FG);
-        if (e->has_res) {
-            /* Inverted subtle result box on active-most last result */
-            if (r == vis_hist - 1 && g_input_len == 0) {
-                int rw = (int)strlen(e->res) * 9 + 8;
-                int bx0 = CL_LCD_X1 - 6 - rw;
-                if (bx0 < CL_LCD_X0 + 6) bx0 = CL_LCD_X0 + 6;
-                drect(bx0, ry + 17, CL_LCD_X1 - 6, ry + 32, CL_COL_FG);
-                cl_draw_str_right(CL_LCD_X1 - 10, ry + 19, e->res, CL_COL_BG);
-            } else {
-                cl_draw_str_right(CL_LCD_X1 - 10, ry + 19, e->res, CL_COL_FG);
-            }
+    /* Blinking vertical cursor (2x34) when actively editing */
+    if (!g_has_eval && g_cursor_on) {
+        int cx = ex + vis_len * 29;
+        if (cx + 2 <= CL_LCD_X1 - 6) {
+            cl_fill_px_rect(cx, ey, 2, 34, CL_COL_FG);
         }
     }
 
-    /* Active input line (bottom row of matrix, left-aligned + blinking block cursor) */
-    int in_row = (vis_hist < 3) ? vis_hist : 3;
-    int iy = CL_BODY_TOP + 8 + in_row * CL_PAIR_H;
-    cl_draw_str(CL_LCD_X0 + 7, iy, g_input, CL_COL_FG);
-
-    if (g_cursor_on) {
-        int cx = CL_LCD_X0 + 7 + g_input_len * 9;
-        if (cx + 7 < CL_LCD_X1 - 4) {
-            drect(cx, iy, cx + 7, iy + 12, CL_COL_FG);
+    /* Bottom-right large dot-matrix result (auto-scale for > 11 chars) */
+    if (g_res_disp[0] != '\0') {
+        int rlen = (int)strlen(g_res_disp);
+        int dot = 4, pitch = 5, adv = 29, gh = 34;
+        if (rlen > CL_MAX_VIS_BIG) {
+            dot = 3; pitch = 4; adv = 23; gh = 27;
         }
+        int rw = rlen * adv - (adv - (5 * pitch - (pitch - dot)));
+        int rx = CL_LCD_X1 - 14 - rw;
+        if (rx < CL_LCD_X0 + 8) rx = CL_LCD_X0 + 8;
+        int ry = CL_LCD_Y1 - 10 - gh;
+        cl_draw_dm_str(rx, ry, g_res_disp, dot, pitch, adv, CL_COL_FG);
     }
 
     dupdate();
 }
 
 /* =========================================================================
- * Input Helpers & Timer Callback
+ * State Reset, Input Helpers & Timer Callback
  * ========================================================================= */
 static int cl_blink_cb(volatile int *flag)
 {
@@ -533,47 +560,72 @@ static int cl_blink_cb(volatile int *flag)
     return TIMER_CONTINUE;
 }
 
-static void cl_push_str(const char *s)
+static void cl_clear_buffers(void)
 {
-    while (*s && g_input_len + 1 < CL_INPUT_LEN) {
-        g_input[g_input_len++] = *s++;
-    }
-    g_input[g_input_len] = '\0';
-}
-
-static void cl_push_hist(const char *expr, const char *res, int has_res)
-{
-    if (g_hist_count < CL_HIST_ROWS) {
-        cl_set_str(g_hist[g_hist_count].expr, CL_INPUT_LEN, expr);
-        cl_set_str(g_hist[g_hist_count].res, CL_RES_LEN, res);
-        g_hist[g_hist_count].has_res = has_res;
-        g_hist_count++;
-    } else {
-        for (int i = 0; i < CL_HIST_ROWS - 1; i++) {
-            g_hist[i] = g_hist[i + 1];
-        }
-        cl_set_str(g_hist[CL_HIST_ROWS - 1].expr, CL_INPUT_LEN, expr);
-        cl_set_str(g_hist[CL_HIST_ROWS - 1].res, CL_RES_LEN, res);
-        g_hist[CL_HIST_ROWS - 1].has_res = has_res;
-    }
-}
-
-static void cl_reset_session(void)
-{
-    g_hist_count = 0;
-    g_input[0] = '\0';
-    g_input_len = 0;
+    g_expr[0] = '\0';
+    g_expr_len = 0;
+    g_res_disp[0] = '\0';
+    g_tmp_res[0] = '\0';
+    g_has_eval = 0;
     g_ans = 0.0;
     g_cursor_on = 1;
-    memset(g_hist, 0, sizeof(g_hist));
+}
+
+static void cl_push_str(const char *s)
+{
+    while (*s && g_expr_len + 1 < CL_INPUT_LEN) {
+        g_expr[g_expr_len++] = *s++;
+    }
+    g_expr[g_expr_len] = '\0';
+}
+
+static void cl_do_poweroff_reset(void)
+{
+    g_app_unlocked = 0;
+    g_app_reset = 1;
+    g_acon_streak = 0;
+    cl_clear_buffers();
+    cl_draw_lcd();
+    gint_poweroff(true);
+}
+
+static void cl_do_menu_reset(void)
+{
+    g_app_unlocked = 0;
+    g_app_reset = 1;
+    g_acon_streak = 0;
+    cl_clear_buffers();
+    cl_draw_lcd();
+    gint_osmenu();
 }
 
 static void cl_handle_key_char(int key, int shift)
 {
-    if (shift && key == KEY_NEG) {
+    int is_op = (key == KEY_ADD || key == KEY_SUB || key == KEY_MUL || key == KEY_DIV);
+    int is_ans = (shift && key == KEY_NEG);
+    int is_val = is_ans || key == KEY_0 || key == KEY_1 || key == KEY_2 ||
+                 key == KEY_3 || key == KEY_4 || key == KEY_5 ||
+                 key == KEY_6 || key == KEY_7 || key == KEY_8 ||
+                 key == KEY_9 || key == KEY_DOT || key == KEY_NEG ||
+                 key == KEY_LEFTP || key == KEY_RIGHTP || key == KEY_EXP;
+
+    if (!is_op && !is_val) return;
+
+    if (g_has_eval) {
+        g_has_eval = 0;
+        g_res_disp[0] = '\0';
+        g_expr[0] = '\0';
+        g_expr_len = 0;
+        if (is_op) {
+            cl_push_str("Ans");
+        }
+    }
+
+    if (is_ans) {
         cl_push_str("Ans");
         return;
     }
+
     switch (key) {
     case KEY_0: cl_push_str("0"); break;
     case KEY_1: cl_push_str("1"); break;
@@ -598,9 +650,21 @@ static void cl_handle_key_char(int key, int shift)
     }
 }
 
-int calc_launcher_run(void)
+/*
+ * Shared flat calculator loop.
+ * overlay = 0 : locked start screen (returns 1 on LAUNCH_CODE+EXE, 0 on EXIT)
+ * overlay = 1 : X,θ,T quick-switch overlay (returns 0 on resume, -1 on reset)
+ */
+static int cl_run_internal(int overlay)
 {
-    cl_reset_session();
+    if (!overlay) {
+        g_app_unlocked = 0;
+        g_app_reset = 0;
+        g_acon_streak = 0;
+        cl_clear_buffers();
+    } else {
+        g_cursor_on = 1;
+    }
 
     int tmr = timer_configure(TIMER_ANY, 500000, GINT_CALL(cl_blink_cb, &g_cl_timeout));
     if (tmr >= 0) timer_start(tmr);
@@ -610,62 +674,106 @@ int calc_launcher_run(void)
         cl_draw_lcd();
 
         g_cl_timeout = 0;
-        key_event_t ev = getkey_opt(GETKEY_DEFAULT | GETKEY_REP_ARROWS, &g_cl_timeout);
+        key_event_t ev = getkey_opt(APP_GETKEY_OPTS, &g_cl_timeout);
         if (ev.type == KEYEV_NONE) {
-            g_cursor_on = !g_cursor_on;
+            if (!g_has_eval) g_cursor_on = !g_cursor_on;
             continue;
         }
         if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
 
-        g_cursor_on = 1;
         int k = ev.key;
 
+        /* Clean session reset on SHIFT + AC/ON */
+        if (ev.type == KEYEV_DOWN && k == KEY_ACON && (ev.shift || keydown(KEY_SHIFT))) {
+            if (tmr >= 0) timer_stop(tmr);
+            cl_do_poweroff_reset();
+            if (overlay) {
+                dclear(C_BLACK);
+                dupdate();
+                return -1;
+            }
+            /* Re-arm timer on locked start screen after power-on */
+            tmr = timer_configure(TIMER_ANY, 500000, GINT_CALL(cl_blink_cb, &g_cl_timeout));
+            if (tmr >= 0) timer_start(tmr);
+            continue;
+        }
+
+        /* Clean session reset on MENU */
+        if (ev.type == KEYEV_DOWN && k == KEY_MENU) {
+            if (tmr >= 0) timer_stop(tmr);
+            cl_do_menu_reset();
+            if (overlay) {
+                dclear(C_BLACK);
+                dupdate();
+                return -1;
+            }
+            tmr = timer_configure(TIMER_ANY, 500000, GINT_CALL(cl_blink_cb, &g_cl_timeout));
+            if (tmr >= 0) timer_start(tmr);
+            continue;
+        }
+
+        /* Second press on X,θ,T returns from overlay to preserved app screen */
+        if (overlay && ev.type == KEYEV_DOWN && k == KEY_XOT) {
+            app_wait_key_release(KEY_XOT);
+            ret = 0;
+            break;
+        }
+
+        g_cursor_on = 1;
+
         if (k == KEY_EXIT) {
+            if (overlay) app_wait_key_release(KEY_EXIT);
             ret = 0;
             break;
         }
         if (k == KEY_ACON) {
-            g_input[0] = '\0';
-            g_input_len = 0;
+            g_expr[0] = '\0';
+            g_expr_len = 0;
+            g_res_disp[0] = '\0';
+            g_has_eval = 0;
             continue;
         }
         if (k == KEY_DEL) {
-            if (g_input_len > 0) {
-                /* Backspace full "Ans" token cleanly */
-                if (g_input_len >= 3 &&
-                    g_input[g_input_len - 3] == 'A' &&
-                    g_input[g_input_len - 2] == 'n' &&
-                    g_input[g_input_len - 1] == 's') {
-                    g_input_len -= 3;
+            if (g_has_eval) {
+                g_has_eval = 0;
+                g_res_disp[0] = '\0';
+            } else if (g_expr_len > 0) {
+                if (g_expr_len >= 3 &&
+                    g_expr[g_expr_len - 3] == 'A' &&
+                    g_expr[g_expr_len - 2] == 'n' &&
+                    g_expr[g_expr_len - 1] == 's') {
+                    g_expr_len -= 3;
                 } else {
-                    g_input_len--;
+                    g_expr_len--;
                 }
-                g_input[g_input_len] = '\0';
+                g_expr[g_expr_len] = '\0';
             }
             continue;
         }
         if (k == KEY_EXE) {
-            if (g_input_len == 0) continue;
+            if (g_expr_len == 0) continue;
 
-            /* Mode Switch Trigger: exact LAUNCH_CODE ("07") unlocks the main app */
-            if (strcmp(g_input, LAUNCH_CODE) == 0) {
+            if (!overlay && strcmp(g_expr, LAUNCH_CODE) == 0) {
+                g_app_unlocked = 1;
+                g_app_reset = 0;
+                g_app_lang_ar = 0; /* Always default to English on open */
+                g_acon_streak = 0;
                 ret = 1;
                 break;
             }
 
             double val = 0.0;
-            int rc = cl_eval_str(g_input, &val);
+            int rc = cl_eval_str(g_expr, &val);
             if (rc == 0) {
                 g_ans = val;
-                cl_format_double(val, g_res_buf, sizeof(g_res_buf));
+                cl_format_double(val, g_tmp_res, sizeof(g_tmp_res));
+                cl_set_str(g_res_disp, sizeof(g_res_disp), g_tmp_res);
             } else if (rc == 2) {
-                cl_set_str(g_res_buf, sizeof(g_res_buf), "Math ERROR");
+                cl_set_str(g_res_disp, sizeof(g_res_disp), "Math ERROR");
             } else {
-                cl_set_str(g_res_buf, sizeof(g_res_buf), "Syntax ERROR");
+                cl_set_str(g_res_disp, sizeof(g_res_disp), "Syntax ERROR");
             }
-            cl_push_hist(g_input, g_res_buf, 1);
-            g_input[0] = '\0';
-            g_input_len = 0;
+            g_has_eval = 1;
             continue;
         }
 
@@ -673,8 +781,90 @@ int calc_launcher_run(void)
     }
 
     if (tmr >= 0) timer_stop(tmr);
-    /* Clear screen cleanly before handing control back to the original app */
     dclear(C_BLACK);
     dupdate();
     return ret;
+}
+
+int calc_launcher_run(void)
+{
+    return cl_run_internal(0);
+}
+
+/* =========================================================================
+ * Unified Global Key Handler (Non-Recursive, Debounced)
+ * ========================================================================= */
+int app_getkey(key_event_t *ev_out)
+{
+    if (g_app_reset) return -1;
+
+    for (;;) {
+        key_event_t ev = getkey_opt(APP_GETKEY_OPTS, NULL);
+        if (ev.type != KEYEV_DOWN && ev.type != KEYEV_HOLD) continue;
+
+        int k = ev.key;
+
+        /* SHIFT + AC/ON -> Clean session reset + PowerOff */
+        if (ev.type == KEYEV_DOWN && k == KEY_ACON && (ev.shift || keydown(KEY_SHIFT))) {
+            cl_do_poweroff_reset();
+            return -1;
+        }
+
+        /* MENU -> Clean session reset + OS main menu */
+        if (ev.type == KEYEV_DOWN && k == KEY_MENU) {
+            cl_do_menu_reset();
+            return -1;
+        }
+
+        /* Track consecutive plain AC/ON presses (double AC/ON -> reset) */
+        if (ev.type == KEYEV_DOWN) {
+            if (k == KEY_ACON && !ev.shift) {
+                g_acon_streak++;
+                if (g_acon_streak >= 2) {
+                    g_acon_streak = 0;
+                    g_app_unlocked = 0;
+                    g_app_reset = 1;
+                    cl_clear_buffers();
+                    return -1;
+                }
+            } else {
+                g_acon_streak = 0;
+            }
+        }
+
+        /* X,θ,T -> Debounced non-recursive quick switch to calc view */
+        if (ev.type == KEYEV_DOWN && k == KEY_XOT) {
+            if (!g_in_calc_overlay) {
+                app_wait_key_release(KEY_XOT);
+                g_in_calc_overlay = 1;
+                int rc = cl_run_internal(1);
+                g_in_calc_overlay = 0;
+                if (rc < 0 || g_app_reset) return -1;
+                return 0; /* Caller redraws exact saved screen & scroll */
+            }
+            continue;
+        }
+
+        /* OPTN -> Debounced EN <-> AR language toggle */
+        if (ev.type == KEYEV_DOWN && k == KEY_OPTN) {
+            app_wait_key_release(KEY_OPTN);
+            g_app_lang_ar = !g_app_lang_ar;
+            return 0;
+        }
+
+        /* VARS -> Debounced dark <-> warm low-contrast reading theme toggle */
+        if (ev.type == KEYEV_DOWN && k == KEY_VARS) {
+            app_wait_key_release(KEY_VARS);
+            g_app_warm_theme = !g_app_warm_theme;
+            return 0;
+        }
+
+        /* Absorb repeat presses on debounced toggle keys */
+        if (ev.type == KEYEV_HOLD && (k == KEY_XOT || k == KEY_OPTN || k == KEY_VARS)) {
+            continue;
+        }
+
+        if (ev_out) *ev_out = ev;
+        return 1;
+    }
 }
