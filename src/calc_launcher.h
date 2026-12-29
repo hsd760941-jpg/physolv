@@ -14,8 +14,8 @@ extern "C" {
 
 /*
  * Run the Casio fx-991ES PLUS monochrome dot-matrix LCD calculator launcher.
- * - Background: #DCE4E0 (RGB565 0xDF3C)
- * - Foreground: #111611 (RGB565 0x10A2)
+ * - Default muted LCD: background #8A9082 (0x8C90), foreground #1E211B (0x1903)
+ * - VARS warm dim mode: background #1A1612 (0x18A2), foreground #4D4339 (0x4A27)
  * - Typing LAUNCH_CODE and pressing EXE unlocks the app (returns 1).
  * - Pressing EXIT on the launcher screen returns 0 so main() exits cleanly.
  * - Intercepts SHIFT+AC/ON (resets state, draws clean calc screen, powers off)

@@ -12,8 +12,10 @@
 /* =========================================================================
  * Casio fx-991ES PLUS Monochrome Dot-Matrix LCD Palette
  * ========================================================================= */
-#define CL_COL_BG       ((uint16_t)0xDF3C)  /* Pale cool gray-green #DCE4E0 */
-#define CL_COL_FG       ((uint16_t)0x10A2)  /* Crisp dot-matrix black #111611 */
+#define CL_COL_BG_NORM  ((uint16_t)0x8C90)  /* Muted gray-olive #8A9082 */
+#define CL_COL_FG_NORM  ((uint16_t)0x1903)  /* Dark charcoal    #1E211B */
+#define CL_COL_BG_WARM  ((uint16_t)0x18A2)  /* Warm dim bg      #1A1612 */
+#define CL_COL_FG_WARM  ((uint16_t)0x4A27)  /* Warm dim fg      #4D4339 */
 
 /* 384x216 active area centered inside 396x224 fx-CG50 native VRAM */
 #define CL_LCD_X0       6
@@ -507,13 +509,16 @@ static void cl_draw_dm_str(int x, int y, const char *s, int dot, int pitch, int 
 
 static void cl_draw_lcd(void)
 {
-    /* Pure pale cool gray-green LCD background (#DCE4E0 / 0xDF3C) */
-    dclear(CL_COL_BG);
+    uint16_t bg = g_app_warm_theme ? CL_COL_BG_WARM : CL_COL_BG_NORM;
+    uint16_t fg = g_app_warm_theme ? CL_COL_FG_WARM : CL_COL_FG_NORM;
+
+    /* Muted classic monochrome LCD (#8A9082 / 0x8C90) or warm dim (#1A1612 / 0x18A2) */
+    dclear(bg);
 
     /* Minimal top indicators only (no header bar, no divider line) */
-    cl_fill_px_rect(CL_LCD_X0 + 216, CL_LCD_Y0 + 8, 16, 15, CL_COL_FG);
-    cl_draw_ind_str(CL_LCD_X0 + 221, CL_LCD_Y0 + 11, "D", CL_COL_BG);
-    cl_draw_ind_str(CL_LCD_X0 + 286, CL_LCD_Y0 + 9, "Math", CL_COL_FG);
+    cl_fill_px_rect(CL_LCD_X0 + 216, CL_LCD_Y0 + 8, 16, 15, fg);
+    cl_draw_ind_str(CL_LCD_X0 + 221, CL_LCD_Y0 + 11, "D", bg);
+    cl_draw_ind_str(CL_LCD_X0 + 286, CL_LCD_Y0 + 9, "Math", fg);
 
     /* Upper-left expression: window to last CL_MAX_VIS_BIG chars when long */
     const char *vis_expr = g_expr;
@@ -524,13 +529,13 @@ static void cl_draw_lcd(void)
     }
     int ex = CL_LCD_X0 + 14;
     int ey = CL_LCD_Y0 + 38;
-    cl_draw_dm_str(ex, ey, vis_expr, 4, 5, 29, CL_COL_FG);
+    cl_draw_dm_str(ex, ey, vis_expr, 4, 5, 29, fg);
 
     /* Blinking vertical cursor (2x34) when actively editing */
     if (!g_has_eval && g_cursor_on) {
         int cx = ex + vis_len * 29;
         if (cx + 2 <= CL_LCD_X1 - 6) {
-            cl_fill_px_rect(cx, ey, 2, 34, CL_COL_FG);
+            cl_fill_px_rect(cx, ey, 2, 34, fg);
         }
     }
 
@@ -545,7 +550,7 @@ static void cl_draw_lcd(void)
         int rx = CL_LCD_X1 - 14 - rw;
         if (rx < CL_LCD_X0 + 8) rx = CL_LCD_X0 + 8;
         int ry = CL_LCD_Y1 - 10 - gh;
-        cl_draw_dm_str(rx, ry, g_res_disp, dot, pitch, adv, CL_COL_FG);
+        cl_draw_dm_str(rx, ry, g_res_disp, dot, pitch, adv, fg);
     }
 
     dupdate();
@@ -709,6 +714,15 @@ static int cl_run_internal(int overlay)
             }
             tmr = timer_configure(TIMER_ANY, 500000, GINT_CALL(cl_blink_cb, &g_cl_timeout));
             if (tmr >= 0) timer_start(tmr);
+            continue;
+        }
+
+        /* VARS -> Debounced warm low-contrast dim mode toggle inside calculator */
+        if (k == KEY_VARS) {
+            if (ev.type == KEYEV_DOWN) {
+                app_wait_key_release(KEY_VARS);
+                g_app_warm_theme = !g_app_warm_theme;
+            }
             continue;
         }
 
