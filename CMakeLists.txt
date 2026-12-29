@@ -16,6 +16,7 @@ set(SOURCES
     src/formulas.c
     src/units.c
     src/cards.c
+    src/calc_launcher.c
 )
 
 set(ASSETS_cg

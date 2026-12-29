@@ -1,3 +1,4 @@
+#include "calc_launcher.h"
 #include "cards.h"
 #include "config.h"
 #include "formulas.h"
@@ -738,6 +739,8 @@ static void menu_draw(int sel, int top)
 
 int main(void)
 {
+    if (!calc_launcher_run()) return 0;
+
     int sel = 0;
     int top = 0;
     int max_top = FORMULA_COUNT - MENU_ROWS_VIS;
