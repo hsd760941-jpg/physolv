@@ -568,8 +568,12 @@ static void cl_reset_session(void)
     memset(g_hist, 0, sizeof(g_hist));
 }
 
-static void cl_handle_key_char(int key)
+static void cl_handle_key_char(int key, int shift)
 {
+    if (shift && key == KEY_NEG) {
+        cl_push_str("Ans");
+        return;
+    }
     switch (key) {
     case KEY_0: cl_push_str("0"); break;
     case KEY_1: cl_push_str("1"); break;
@@ -590,7 +594,6 @@ static void cl_handle_key_char(int key)
     case KEY_LEFTP:  cl_push_str("("); break;
     case KEY_RIGHTP: cl_push_str(")"); break;
     case KEY_EXP:    cl_push_str("E"); break;
-    case KEY_ANS:    cl_push_str("Ans"); break;
     default: break;
     }
 }
@@ -666,7 +669,7 @@ int calc_launcher_run(void)
             continue;
         }
 
-        cl_handle_key_char(k);
+        cl_handle_key_char(k, ev.shift);
     }
 
     if (tmr >= 0) timer_stop(tmr);
