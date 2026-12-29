@@ -5,13 +5,16 @@
 #define MAX_VARS 6
 #endif
 
-#define FORMULA_COUNT 25
+#define FORMULA_COUNT 27
 
-#define PHYS_PI  3.14159265358979323846
-#define PHYS_C   3.0e8
-#define PHYS_E   1.6e-19
-#define PHYS_K   9.0e9
-#define PHYS_R   8.314
+#define PHYS_PI        3.14159265358979323846
+#define PHYS_C         3.0e8
+#define PHYS_E         1.6e-19
+#define PHYS_K         9.0e9
+#define PHYS_R         8.314
+#define PHYS_G_DEFAULT 9.8
+
+#define FID_PENDULUM   25
 
 #define SOLVE_OK         0
 #define SOLVE_ERR_DIV0  -1

@@ -84,7 +84,7 @@ static void check_exam_str(const char *label, int fid, int u,
 
 int main(void)
 {
-    /* Reference consistent tuples for ALL 25 formulas (static for <512 B stack) */
+    /* Reference consistent tuples for ALL 27 formulas (static for <512 B stack) */
     static const double refs[FORMULA_COUNT][MAX_VARS] = {
         { 50.0, 200.0, 4.0, 0.0, 0.0, 0.0 },                            /* 0: P=F/A */
         { 100.0, 6.0, 300.0, 2.0, 0.0, 0.0 },                           /* 1: P1V1=P2V2 */
@@ -111,6 +111,8 @@ int main(void)
         { 498.84, 10.0, 2.0, 300.0, 0.0, 0.0 },                         /* 22: Ideal Gas Law PV=nRT */
         { 100.0, 25.0, 60.0, 0.0, 0.0, 0.0 },                           /* 23: Malus I2=I1*cos^2(th) */
         { 1.0, 30.0, 1.5, 19.47122063449069, 0.0, 0.0 },                /* 24: Snell n1sin1=n2sin2 */
+        { 2.0 * PHYS_PI * sqrt(0.98 / 9.8), 0.98, 9.8, 0.0, 0.0, 0.0 }, /* 25: Pendulum T=2pi*sqrt(l/g) */
+        { 200000.0, 2.0e-6, 0.3, 0.0, 0.0, 0.0 },                       /* 26: Point Charge E=k|q|/r^2 */
     };
 
     /* 1. Round-trip every single variable of every single formula */
@@ -161,10 +163,28 @@ int main(void)
     check_exam_str("exam_F23_I2",   23,  1, "100", NULL,   "60",   NULL,  "25");
     check_exam_str("exam_F23_th",   23,  2, "100", "25",   NULL,   NULL,  "60");
     check_exam_str("exam_F24_th2",  24,  3, "1",   "30",   "1.5",  NULL,  "19.4712");
+    check_exam_str("exam_F25_T",    25,  0, NULL,  "0.98", "9.8",  NULL,  "1.98692");
+    check_exam_str("exam_F25_l",    25,  1, "2",   NULL,   "9.8",  NULL,  "0.992948");
+    check_exam_str("exam_F25_g",    25,  2, "2",   "1",    NULL,   NULL,  "9.8696");
+    check_exam_str("exam_F26_E",    26,  0, NULL,  "2E-6", "0.3",  NULL,  "200000");
+    check_exam_str("exam_F26_Eneg", 26,  0, NULL,  "-2E-6","0.3",  NULL,  "200000");
+    check_exam_str("exam_F26_q",    26,  1, "200000", NULL,"0.3",  NULL,  "2E-6");
+    check_exam_str("exam_F26_r",    26,  2, "200000","2E-6",NULL,  NULL,  "0.3");
 
-    /* 2b. New 6-var Combined Gas Law & Malus/Snell guards */
+    /* 2b. New 6-var Combined Gas Law & Malus/Snell/Pendulum/Point-Charge guards */
     {
         double ans = 0.0;
+        static const double p_neg[MAX_VARS] = { 0.0, -1.0, 9.8, 0.0, 0.0, 0.0 };
+        static const double p_g0[MAX_VARS]  = { 0.0, 1.0, 0.0, 0.0, 0.0, 0.0 };
+        static const double p_t0[MAX_VARS]  = { 0.0, 1.0, 9.8, 0.0, 0.0, 0.0 };
+        check_err("pend_neg_l", formula_solve(25, p_neg, 0, &ans), SOLVE_ERR_DOM);
+        check_err("pend_g0",    formula_solve(25, p_g0,  0, &ans), SOLVE_ERR_DIV0);
+        check_err("pend_T0",    formula_solve(25, p_t0,  2, &ans), SOLVE_ERR_DIV0);
+
+        static const double e_r0[MAX_VARS]  = { 0.0, 2.0e-6, 0.0, 0.0, 0.0, 0.0 };
+        static const double e_neg[MAX_VARS] = { -10.0, 2.0e-6, 0.0, 0.0, 0.0, 0.0 };
+        check_err("ptE_r0",     formula_solve(26, e_r0,  0, &ans), SOLVE_ERR_DIV0);
+        check_err("ptE_negE",   formula_solve(26, e_neg, 2, &ans), SOLVE_ERR_DOM);
         static const double cg[MAX_VARS] = { 100.0, 2.0, 300.0, 200.0, 0.0, 600.0 };
         check_err("comb_gas_V2_ok", formula_solve(21, cg, 4, &ans), SOLVE_OK);
         format_double(ans, g_buf, sizeof(g_buf));
@@ -255,15 +275,17 @@ int main(void)
             const char *in_s;
             const char *expect;
         } unit_cases[UNIT_CONV_COUNT] = {
-            { 0, "30",  "0.3"    }, /* cm -> m */
-            { 1, "25",  "0.025"  }, /* mm -> m */
-            { 2, "500", "5E-7"   }, /* nm -> m */
-            { 3, "4",   "4E-6"   }, /* uC -> C */
-            { 4, "7",   "7E-9"   }, /* nC -> C */
-            { 5, "2.5", "2500"   }, /* km/kHz/kV -> base */
-            { 6, "3.2", "3.2E6"  }, /* MHz -> Hz */
-            { 7, "250", "0.25"   }, /* mL -> L */
-            { 8, "27",  "300.15" }, /* C -> K */
+            { 0,  "30",  "0.3"    }, /* cm -> m */
+            { 1,  "25",  "0.025"  }, /* mm -> m */
+            { 2,  "500", "5E-7"   }, /* nm -> m */
+            { 3,  "4",   "4E-6"   }, /* uC -> C */
+            { 4,  "7",   "7E-9"   }, /* nC -> C */
+            { 5,  "2.5", "2500"   }, /* km/kHz/kV -> base */
+            { 6,  "3.2", "3.2E6"  }, /* MHz -> Hz */
+            { 7,  "250", "0.25"   }, /* mL -> L */
+            { 8,  "27",  "300.15" }, /* C -> K */
+            { 9,  "4.7", "4.7E-6" }, /* uF -> F */
+            { 10, "500", "0.05"   }, /* cm^2 -> m^2 */
         };
         for (int i = 0; i < UNIT_CONV_COUNT; i++) {
             int ok = unit_convert_str(unit_cases[i].id, unit_cases[i].in_s, g_buf, sizeof(g_buf));
@@ -293,10 +315,17 @@ int main(void)
         } else {
             check_exam_str("e2e_unit_coulomb", 17, 0, NULL, g_c1, g_c2, g_c3, "0.8");
         }
+        /* End-to-end: convert 4.7 uF -> feed into C=q/V with V=10 -> q = 4.7E-5 C */
+        if (!unit_convert_str(9, "4.7", g_c1, sizeof(g_c1))) {
+            printf("FAIL [unit->cap]: conversion failed\n");
+            failures++;
+        } else {
+            check_exam_str("e2e_unit_cap", 20, 1, g_c1, NULL, "10", NULL, "4.7E-5");
+        }
     }
 
     if (failures == 0) {
-        printf("ALL TESTS PASSED (%d round-trips + 25 exam exact-string cases + 9 unit convs + guards + parser/formatter)\n",
+        printf("ALL TESTS PASSED (%d round-trips + 32 exam exact-string cases + 11 unit convs + guards + parser/formatter)\n",
                total_cases);
         return 0;
     }

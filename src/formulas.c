@@ -210,6 +210,22 @@ const formula_t FORMULAS[FORMULA_COUNT] = {
             { "زاوية الانكسار", "th2", "deg" },
         }
     },
+    {
+        25, "ف2", "الزمن الدوري للبندول", "T = 2 * pi * sqrt(l / g)  (g=9.8)", "T=2pi*sqrt(l/g)", 3,
+        {
+            { "الزمن الدوري", "T", "s" },
+            { "طول البندول", "l", "m" },
+            { "تسارع الجاذبية", "g", "m/s^2" },
+        }
+    },
+    {
+        26, "ف9", "المجال لشحنة نقطية", "E = 9e9 * |q| / r^2", "E=kq/r^2", 3,
+        {
+            { "شدة المجال", "E", "N/C" },
+            { "الشحنة", "q", "C" },
+            { "البعد", "r", "m" },
+        }
+    },
 };
 
 static int finish(double res, double *out)
@@ -434,6 +450,38 @@ int formula_solve(int fid, const double v[MAX_VARS], int u, double *out)
             if (s < -1.0) s = -1.0;
             if (s > 1.0) s = 1.0;
             return finish(asin(s) * 180.0 / PHYS_PI, out);
+        }
+
+    case 25: /* Pendulum: T = 2 * pi * sqrt(l / g) (v: T, l, g) */
+        if (u == 0) {
+            if (v[2] == 0.0) return SOLVE_ERR_DIV0;
+            double ratio = v[1] / v[2];
+            if (ratio < 0.0) return SOLVE_ERR_DOM;
+            return finish(2.0 * PHYS_PI * sqrt(ratio), out);
+        }
+        if (u == 1) {
+            double k = v[0] / (2.0 * PHYS_PI);
+            return finish(v[2] * k * k, out);
+        }
+        {
+            if (v[0] == 0.0) return SOLVE_ERR_DIV0;
+            double k = (2.0 * PHYS_PI) / v[0];
+            return finish(v[1] * k * k, out);
+        }
+
+    case 26: /* Point charge electric field: E = 9e9 * |q| / r^2 (v: E, q, r) */
+        if (u == 0) {
+            if (v[2] == 0.0) return SOLVE_ERR_DIV0;
+            return finish((PHYS_K * fabs(v[1])) / (v[2] * v[2]), out);
+        }
+        if (u == 1) {
+            return finish((v[0] * v[2] * v[2]) / PHYS_K, out);
+        }
+        {
+            if (v[0] == 0.0) return SOLVE_ERR_DIV0;
+            double r2 = (PHYS_K * fabs(v[1])) / v[0];
+            if (r2 < 0.0) return SOLVE_ERR_DOM;
+            return finish(sqrt(r2), out);
         }
 
     default:

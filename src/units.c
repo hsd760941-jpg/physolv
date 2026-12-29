@@ -11,7 +11,9 @@ const unit_conv_t UNIT_CONVS[UNIT_CONV_COUNT] = {
     { "6) km/kHz/kV",  "x 1e3",    "k-",  "base", 1e3,   0.0    },
     { "7) MHz -> Hz",  "x 1e6",    "MHz", "Hz",   1e6,   0.0    },
     { "8) mL -> L",    "x 1e-3",   "mL",  "L",    1e-3,  0.0    },
-    { "9) C -> K",     "+ 273.15", "C",   "K",    1.0,   273.15 },
+    { "9) C -> K",     "+ 273.15", "C",    "K",    1.0,   273.15 },
+    { "10) uF -> F",   "x 1e-6",   "uF",   "F",    1e-6,  0.0    },
+    { "11) cm^2->m^2", "x 1e-4",   "cm^2", "m^2",  1e-4,  0.0    },
 };
 
 int unit_convert(int conv_id, double in_val, double *out_val)

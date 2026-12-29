@@ -3,7 +3,7 @@
 
 #include <stddef.h>
 
-#define UNIT_CONV_COUNT 9
+#define UNIT_CONV_COUNT 11
 
 typedef struct {
     const char *label;

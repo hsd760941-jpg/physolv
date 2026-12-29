@@ -24,17 +24,17 @@ typedef struct {
     char res_msg[96];
 } solver_t;
 
-/* Display order across chapters (Ch1..Ch9) while preserving formula IDs 0..24 */
+/* Display order across chapters (Ch1..Ch9) while preserving formula IDs 0..26 */
 static const int MENU_ORDER[FORMULA_COUNT] = {
     0, 1, 21, 22, 2, 3,
-    4, 5,
+    4, 5, 25,
     6, 7, 8, 9,
     10, 23,
     11, 12,
     13, 14, 24,
     15,
     16, 17,
-    18, 19, 20
+    18, 26, 19, 20
 };
 
 /* All mutable state & scratch buffers live in static BSS (SH-4A < 512 B stack rule). */
@@ -92,7 +92,7 @@ static void field_append_char(char *buf, char ch)
     buf[len] = '\0';
 }
 
-static int key_to_digit_1_9(int key)
+static int key_to_conv_idx(int key)
 {
     switch (key) {
     case KEY_1: return 0;
@@ -104,6 +104,7 @@ static int key_to_digit_1_9(int key)
     case KEY_7: return 6;
     case KEY_8: return 7;
     case KEY_9: return 8;
+    case KEY_0: return 9; /* 10) uF -> F */
     default:    return -1;
     }
 }
@@ -144,7 +145,15 @@ static int unit_popup_run(char *field_buf)
     }
 
     int sel = 0;
+    int top = 0;
+    const int vis = 9;
+    const int max_top = (UNIT_CONV_COUNT > vis) ? (UNIT_CONV_COUNT - vis) : 0;
     for (;;) {
+        if (sel < top) top = sel;
+        if (sel >= top + vis) top = sel - vis + 1;
+        if (top < 0) top = 0;
+        if (top > max_top) top = max_top;
+
         /* Draw compact dark-mode popup overlay (x=20..376, y=10..204) */
         const int px0 = 20, py0 = 10, px1 = 376, py1 = 204;
         r_draw_box(px0, py0, px1, py1, COL_BG_BAR, COL_CYAN);
@@ -168,20 +177,31 @@ static int unit_popup_run(char *field_buf)
         r_draw_text_box(px0 + 190, px1 - 8, py0 + 3,
                         ptitle, strlen(ptitle), COL_TEXT, py0, py0 + 23, 2);
 
-        /* All 9 conversion rows visible at once (9 * 18 = 162 px) */
-        for (int i = 0; i < UNIT_CONV_COUNT; i++) {
-            int ry = py0 + 27 + i * 18;
+        /* Scrollable 9-row viewport over all UNIT_CONV_COUNT conversions */
+        for (int r = 0; r < vis; r++) {
+            int i = top + r;
+            if (i >= UNIT_CONV_COUNT) break;
+            int ry = py0 + 27 + r * 18;
             int active = (i == sel);
             if (active) {
-                drect(px0 + 4, ry, px1 - 4, ry + 16, COL_SEL_GREEN);
+                drect(px0 + 4, ry, px1 - 8, ry + 16, COL_SEL_GREEN);
                 drect(px0 + 4, ry, px0 + 6, ry + 16, COL_SEL_BORDER);
             }
             r_draw_ascii(px0 + 12, ry, UNIT_CONVS[i].label,
                          active ? COL_TEXT : COL_TEXT_DIM);
 
             int fw = r_measure_ascii(UNIT_CONVS[i].factor_txt);
-            r_draw_ascii(px1 - 12 - fw, ry, UNIT_CONVS[i].factor_txt,
+            r_draw_ascii(px1 - 14 - fw, ry, UNIT_CONVS[i].factor_txt,
                          active ? COL_GOLD : COL_CYAN);
+        }
+        if (max_top > 0) {
+            int bar_y = py0 + 27;
+            int bar_h = vis * 18;
+            drect(px1 - 6, bar_y, px1 - 4, bar_y + bar_h - 1, COL_SCROLL_TRK);
+            int th_h = (bar_h * vis) / UNIT_CONV_COUNT;
+            if (th_h < 14) th_h = 14;
+            int th_y = bar_y + (top * (bar_h - th_h)) / max_top;
+            drect(px1 - 6, th_y, px1 - 4, th_y + th_h - 1, COL_SCROLL_THB);
         }
 
         r_draw_fkeybar("", "", "", "", "Cancel", "Apply");
@@ -202,7 +222,7 @@ static int unit_popup_run(char *field_buf)
             continue;
         }
 
-        int d_idx = key_to_digit_1_9(ev.key);
+        int d_idx = key_to_conv_idx(ev.key);
         if (d_idx >= 0) {
             sel = d_idx;
             if (unit_convert_str(sel, field_buf, g_uc_out, sizeof(g_uc_out))) {
@@ -370,13 +390,16 @@ static void solver_compute(solver_t *s, const formula_t *f)
 {
     int unknown = -1;
     int empty = count_empty_fields(s, f->var_count, &unknown);
+    int use_default_g = 0;
 
-    if (empty == 0) {
+    if (f->id == FID_PENDULUM && empty == 2 && s->inputs[2][0] == '\0') {
+        use_default_g = 1;
+        unknown = (s->inputs[0][0] == '\0') ? 0 : 1;
+    } else if (empty == 0) {
         s->state = RES_ERR;
         set_cstr(s->res_msg, sizeof(s->res_msg), "اترك متغيراً واحداً فارغاً (?) للحساب");
         return;
-    }
-    if (empty > 1) {
+    } else if (empty > 1) {
         s->state = RES_ERR;
         snprintf(s->res_msg, sizeof(s->res_msg), "أدخل %d قيم واترك مجهولاً واحداً فقط", f->var_count - 1);
         return;
@@ -385,6 +408,10 @@ static void solver_compute(solver_t *s, const formula_t *f)
     for (int i = 0; i < f->var_count; i++) {
         g_vals[i] = 0.0;
         if (i == unknown) continue;
+        if (use_default_g && i == 2) {
+            g_vals[i] = PHYS_G_DEFAULT;
+            continue;
+        }
         if (!parse_double(s->inputs[i], &g_vals[i])) {
             s->state = RES_ERR;
             s->focus = i;
@@ -502,7 +529,11 @@ static void solver_draw(const solver_t *s, const formula_t *f, int menu_pos)
             if (is_solved) {
                 r_draw_ascii(56, y + 3, s->res_val, COL_RES_TEXT);
             } else if (is_empty) {
-                r_draw_ascii(56, y + 3, "?", active ? COL_GOLD : COL_TEXT_DIM);
+                if (f->id == FID_PENDULUM && i == 2) {
+                    r_draw_ascii(56, y + 3, "9.8 (def)", COL_GOLD);
+                } else {
+                    r_draw_ascii(56, y + 3, "?", active ? COL_GOLD : COL_TEXT_DIM);
+                }
             } else {
                 int cx = r_draw_ascii(56, y + 3, s->inputs[i], COL_TEXT);
                 if (active && cx < 200) {
@@ -650,7 +681,7 @@ static void solver_run(const formula_t *f, int menu_pos)
         case KEY_EXE: {
             int last_empty = -1;
             int empty = count_empty_fields(&g_solver, f->var_count, &last_empty);
-            if (empty == 1) {
+            if (empty == 1 || (f->id == FID_PENDULUM && empty == 2 && g_solver.inputs[2][0] == '\0')) {
                 solver_compute(&g_solver, f);
             } else if (empty > 1) {
                 g_solver.focus = (g_solver.focus + 1) % f->var_count;
